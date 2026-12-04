@@ -4,7 +4,7 @@
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -83,6 +83,39 @@ pub fn discover(rt: &Runtime) -> Result<Vec<Project>> {
     }
     projects.sort_by(|a, b| a.slug.cmp(&b.slug));
     Ok(projects)
+}
+
+/// The ids of every session that has a transcript on this machine: what [`discover`] lists,
+/// without the sizes, counts and folders it works out for each project. The sync watcher asks
+/// for this every round, and walking every project for its size made that round slow.
+pub fn session_ids(rt: &Runtime) -> Result<HashSet<String>> {
+    let root = rt.layout.projects_dir();
+    let mut ids = HashSet::new();
+    if !root.is_dir() {
+        return Ok(ids);
+    }
+    for project in
+        fs::read_dir(&root).with_context(|| format!("failed to read {}", root.display()))?
+    {
+        let project = project?;
+        if !project.file_type()?.is_dir() {
+            continue;
+        }
+        let dir = project.path();
+        for entry in
+            fs::read_dir(&dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(id) = name.strip_suffix(".jsonl") else {
+                continue;
+            };
+            if entry.file_type()?.is_file() {
+                ids.insert(id.to_string());
+            }
+        }
+    }
+    Ok(ids)
 }
 
 /// Paths Claude Code or its desktop app recorded, by the folder name they map to.

@@ -355,6 +355,49 @@ fn the_watcher_syncs_when_a_list_changes_and_only_then() {
 }
 
 #[test]
+fn the_watcher_lets_a_focus_change_wait_for_the_next_real_change() {
+    let home = Home::new();
+    let (_, a_two, b_two, _) = two_accounts(&home);
+    let mut last = String::new();
+    sync::watch_round(&home.rt, None, &mut last)
+        .unwrap()
+        .unwrap();
+    assert!(
+        sync::watch_round(&home.rt, None, &mut last)
+            .unwrap()
+            .is_none()
+    );
+
+    // The app only marks the chat as focused: no round.
+    let focused = |file: &Path, at: u64| {
+        let mut json: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        json["lastFocusedAt"] = json!(at * 1000);
+        fs::write(file, json.to_string()).unwrap();
+        touch(file, at);
+    };
+    focused(&a_two, 900);
+    assert!(
+        sync::watch_round(&home.rt, None, &mut last)
+            .unwrap()
+            .is_none()
+    );
+    let read = |file: &Path| -> Value {
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    assert_eq!(read(&b_two).get("lastFocusedAt"), None);
+
+    // A real change: it goes, and the focus time goes with it.
+    retitle(&a_two, "Renamed", 950);
+    let after = sync::watch_round(&home.rt, None, &mut last)
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.applied.len(), 1, "{:?}", after.applied);
+    let b = read(&b_two);
+    assert_eq!(b["title"], json!("Renamed"));
+    assert_eq!(b["lastFocusedAt"], json!(900_000));
+}
+
+#[test]
 fn the_command_line_sets_up_and_runs_a_sync() {
     let home = Home::new();
     two_accounts(&home);
