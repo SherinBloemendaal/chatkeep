@@ -106,6 +106,7 @@ struct ActivityView: View {
                 }
                 .width(50)
             }
+            .sectionTable()
         }
     }
 

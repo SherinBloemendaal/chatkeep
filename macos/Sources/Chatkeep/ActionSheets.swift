@@ -639,7 +639,7 @@ struct QueueRunEntries: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+                    .sectionCard()
                 }
             }
         }

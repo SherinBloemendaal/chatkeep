@@ -90,7 +90,7 @@ struct TodoInClaudeView: View {
                         .help(names.formatted(.list(type: .and)))
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
         }
@@ -150,7 +150,7 @@ struct TodoCard: View {
                 }
             }
         }
-        .cardBackground()
+        .sectionCard()
     }
 
     private var header: some View {

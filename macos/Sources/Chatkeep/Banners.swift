@@ -31,8 +31,8 @@ enum NoticeKind {
     }
 }
 
-/// A floating notice at the top of a screen: what is going on, why, and the one action that
-/// helps, if there is one.
+/// A notice at the top of a screen: what is going on, why, and the one action that helps, if
+/// there is one.
 struct NoticeBanner<Action: View>: View {
     typealias Kind = NoticeKind
 
@@ -42,8 +42,8 @@ struct NoticeBanner<Action: View>: View {
     @ViewBuilder var action: () -> Action
 
     var body: some View {
-        // A slim strip of glass, tinted in the color of its kind: the title and its sentence on one line where
-        // they fit, two at most, so a notice never pushes the list far down.
+        // A slim section, its icon in the color of its kind: the title and its sentence on one
+        // line where they fit, two at most, so a notice never pushes the list far down.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: kind.symbol)
                 .foregroundStyle(kind.color)
@@ -55,15 +55,15 @@ struct NoticeBanner<Action: View>: View {
             action()
                 .controlSize(.small)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .chatkeepGlass(in: RoundedRectangle(cornerRadius: 12), tint: kind == .wait ? nil : kind.color.opacity(0.14))
+        .sectionCard()
     }
 }
 
-/// The content of a notice without its glass, for a notice inside a dialog's form, where the
-/// form's own section is the card. An empty `text` leaves the second line out.
+/// The content of a notice without its section, for a notice inside a dialog's form, where the
+/// form's own group is the section. An empty `text` leaves the second line out.
 struct NoticeRow<Action: View>: View {
     let kind: NoticeKind
     let title: String
@@ -142,7 +142,8 @@ struct BannerStack<Content: View>: View {
         VStack(spacing: 6) {
             content()
         }
-        .padding(.horizontal, 12)
+        // The margins of the table section under it, so their edges line up.
+        .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
     }
@@ -194,15 +195,6 @@ struct EmptyCard<Actions: View>: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .cardBackground()
-    }
-}
-
-extension View {
-    /// The white card of a list of things, such as a sync profile or the steps of an account.
-    func cardBackground() -> some View {
-        background(.background, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+        .sectionCard()
     }
 }

@@ -209,10 +209,8 @@ struct StatGrid<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        GlassGroup(spacing: 16) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], spacing: 16) {
-                content
-            }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], spacing: 16) {
+            content
         }
     }
 }
@@ -238,7 +236,7 @@ struct StatCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .chatkeepGlass(in: RoundedRectangle(cornerRadius: 18), tint: Theme.brandTeal.opacity(0.08))
+        .sectionCard()
     }
 }
 
@@ -253,7 +251,7 @@ struct Card<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 14))
+        .sectionCard()
     }
 }
 

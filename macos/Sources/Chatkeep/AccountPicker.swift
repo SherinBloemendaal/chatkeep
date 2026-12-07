@@ -56,8 +56,7 @@ struct AccountPicker: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 30)
-        .background(.background, in: Capsule())
-        .overlay(Capsule().strokeBorder(.separator, lineWidth: 1))
+        .pillSurface()
         .disabled(choices.isEmpty)
         .help(choices.isEmpty ? emptyText : "Search by name or e-mail address")
     }

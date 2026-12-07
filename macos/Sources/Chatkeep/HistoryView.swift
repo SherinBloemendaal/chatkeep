@@ -70,6 +70,7 @@ struct HistoryView: View {
             }
             .width(70)
         }
+        .sectionTableStyle()
         .searchable(text: $model.search, placement: .toolbar, prompt: "Command or path")
         .searchFocused($searchFocused)
         .onChange(of: app.searchRequests) { searchFocused = true }
@@ -102,11 +103,12 @@ struct HistoryView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .chatkeepGlass(in: Capsule())
+                    .sectionCard()
                     .padding(10)
                 }
             }
         }
+        .tableSection()
         .toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") { model.load() }
                 .help("Read the history again")

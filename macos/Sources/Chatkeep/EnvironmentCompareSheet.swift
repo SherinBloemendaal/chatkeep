@@ -91,6 +91,7 @@ struct EnvironmentCompareSheet: View {
                 .padding(.vertical, 14)
         }
         .frame(minWidth: width, idealWidth: width, maxWidth: .infinity, minHeight: 380, idealHeight: 600, maxHeight: .infinity)
+        .groundBackground()
         .interactiveDismissDisabled(flow.isBusy)
         .onAppear {
             compare.reloadWaiting = { app.accounts.loadPending() }
@@ -284,12 +285,14 @@ struct EnvironmentCompareSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+            .sectionCard()
             .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(isPicked ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isPicked ? 2 : 1)
+                if isPicked {
+                    RoundedRectangle(cornerRadius: Theme.sectionRadius, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.sectionRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(compare.cardsLocked)

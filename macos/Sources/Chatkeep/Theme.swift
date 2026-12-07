@@ -35,6 +35,30 @@ enum Theme {
         endPoint: .bottomTrailing
     )
 
+    /// The plain ground of the detail area and of every sheet, as in System Settings.
+    static let ground = Color.dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
+    /// A grouped block on the ground: a table, a notice, a card.
+    static let section = Color.dynamic(light: 0xF5F5F7, dark: 0x2A2A2C)
+    /// Something that sits on a section: white in light mode, one step lighter in dark mode.
+    static let raised = Color.dynamic(light: 0xFFFFFF, dark: 0x3A3A3C)
+    static let sectionRadius: CGFloat = 14
+
+    /// The fill of a block nested `depth` sections deep: grey on the ground, raised on a
+    /// section, grey again on a raised block, so neighbours always differ.
+    static func surface(depth: Int) -> Color {
+        switch depth {
+        case ...0: ground
+        case let depth where depth.isMultiple(of: 2): raised
+        default: section
+        }
+    }
+
+    /// The fill of a small thing (a pill, a field) on a surface `depth` deep: the ground's own
+    /// fill on the ground, the next step up on a section.
+    static func onSurface(depth: Int) -> Color {
+        depth <= 0 ? ground : surface(depth: depth + 1)
+    }
+
     static let cursor = Color.dynamic(light: 0x4F46E5, dark: 0x818CF8)
     static let claude = Color.dynamic(light: 0xC2410C, dark: 0xFB923C)
     static let warning = Color.orange
@@ -192,12 +216,12 @@ struct Pill: View {
         .foregroundStyle(color)
         .padding(.horizontal, 7)
         .padding(.vertical, 2.5)
-        .background(color.opacity(0.13), in: Capsule())
+        .tintedCapsule(color.opacity(0.13))
         .fixedSize(horizontal: !truncates, vertical: true)
     }
 }
 
-/// The tool as a small glass badge, for headers and reports.
+/// The tool as a small badge, for headers and reports.
 struct ToolTag: View {
     var tool: Tool
 
@@ -209,7 +233,7 @@ struct ToolTag: View {
         .foregroundStyle(Theme.color(for: tool))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .chatkeepGlass(in: Capsule(), tint: Theme.color(for: tool).opacity(0.18))
+        .tintedCapsule(Theme.color(for: tool).opacity(0.16))
         .fixedSize()
     }
 }
@@ -257,14 +281,15 @@ struct ErrorBanner: View {
                     .help("Hide this message")
             }
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .chatkeepGlass(in: RoundedRectangle(cornerRadius: 14))
+        .sectionCard()
     }
 }
 
-/// Shown while a read runs: what it does, and a Stop button when it is safe to stop. A floating
-/// glass panel centered in the space it is given.
+/// Shown while a read runs: what it does, and a Stop button when it is safe to stop. A section
+/// centered in the space it is given.
 struct LoadingView: View {
     var text: String
     var stop: (() -> Void)?
@@ -284,7 +309,7 @@ struct LoadingView: View {
         }
         .padding(24)
         .frame(maxWidth: 420)
-        .chatkeepGlass(in: RoundedRectangle(cornerRadius: 20))
+        .sectionCard()
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -313,8 +338,8 @@ struct InlineProgress: View {
 // MARK: - Glass
 
 extension View {
-    /// Liquid Glass on macOS 26, a material on macOS 15. For the control and floating layer
-    /// (badges, banners, tiles), not for content rows. Reduce Transparency and Increase Contrast
+    /// Liquid Glass on macOS 26, a material on macOS 15. Only for the control layer (buttons);
+    /// content blocks are sections (`sectionCard()`). Reduce Transparency and Increase Contrast
     /// are handled by the system on both.
     @ViewBuilder
     func chatkeepGlass(in shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
@@ -382,8 +407,106 @@ extension View {
         textFieldStyle(.plain)
             .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(.background, in: Capsule())
+            .pillSurface()
+    }
+
+    /// The capsule behind a field: white on a grey section, one step lighter in dark mode.
+    func pillSurface() -> some View {
+        modifier(PillSurface())
+    }
+}
+
+// MARK: - Ground and sections
+
+extension EnvironmentValues {
+    /// How many sections a view sits in; 0 on the ground. Nested blocks take the next fill.
+    @Entry var sectionDepth = 0
+}
+
+/// A grouped block in the System Settings look: a rounded fill without stroke or shadow. With
+/// Increase Contrast a hairline outlines it, as the system does for its own groups.
+private struct SectionCard: ViewModifier {
+    @Environment(\.sectionDepth) private var depth
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.sectionRadius, style: .continuous)
+        content
+            .environment(\.sectionDepth, depth + 1)
+            .background(Theme.surface(depth: depth + 1), in: shape)
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(.separator, lineWidth: 1)
+                }
+            }
+    }
+}
+
+private struct PillSurface: ViewModifier {
+    @Environment(\.sectionDepth) private var depth
+
+    func body(content: Content) -> some View {
+        content
+            .background(Theme.onSurface(depth: depth), in: Capsule())
             .overlay(Capsule().strokeBorder(.separator, lineWidth: 1))
+    }
+}
+
+private struct TintedCapsule: ViewModifier {
+    let tint: Color
+    @Environment(\.sectionDepth) private var depth
+
+    func body(content: Content) -> some View {
+        content
+            .background(tint, in: Capsule())
+            .background(depth > 0 ? Theme.onSurface(depth: depth) : .clear, in: Capsule())
+    }
+}
+
+extension View {
+    /// The plain ground under a screen or a sheet. It runs under the toolbar; the toolbar and the
+    /// sidebar keep their own glass.
+    func groundBackground() -> some View {
+        background { Theme.ground.ignoresSafeArea() }
+    }
+
+    /// A grouped block: grey on the ground, white (one step lighter in dark mode) on a section.
+    func sectionCard() -> some View {
+        modifier(SectionCard())
+    }
+
+    /// A small tinted capsule (a pill, a tag) that stays light on a grey section.
+    func tintedCapsule(_ tint: Color) -> some View {
+        modifier(TintedCapsule(tint: tint))
+    }
+
+    /// A `Table` without its own ground, so the section around it shows through: no alternating
+    /// rows, only the system's hairline between them.
+    func sectionTableStyle() -> some View {
+        scrollContentBackground(.hidden)
+            .alternatingRowBackgrounds(.disabled)
+    }
+
+    /// A section that holds a table (and anything under it, such as the accounts strip), clipped
+    /// to its corners, with the margins of a table on the ground.
+    func tableSection() -> some View {
+        sectionCard()
+            .clipShape(RoundedRectangle(cornerRadius: Theme.sectionRadius, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+    }
+
+    /// One table on its own in a section.
+    func sectionTable() -> some View {
+        sectionTableStyle().tableSection()
+    }
+
+    /// A grouped form on the white ground: the system's own grey groups show on it, and what
+    /// sits in a group takes the fill of something on a section.
+    func groundedForm() -> some View {
+        formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .environment(\.sectionDepth, 1)
     }
 }
 

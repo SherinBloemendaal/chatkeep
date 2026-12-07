@@ -76,6 +76,7 @@ struct ConnectorsView: View {
         } else {
             VStack(spacing: 0) {
                 table
+                    .sectionTableStyle()
                 if let connector = model.selectedConnector {
                     AccountStrip(
                         title: connector.name,
@@ -86,6 +87,7 @@ struct ConnectorsView: View {
                     }
                 }
             }
+            .tableSection()
         }
     }
 

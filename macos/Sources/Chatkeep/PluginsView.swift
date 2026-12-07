@@ -60,6 +60,7 @@ struct PluginsView: View {
         } else {
             VStack(spacing: 0) {
                 table
+                    .sectionTableStyle()
                 if let plugin = model.selectedPlugin {
                     AccountStrip(
                         title: plugin.title,
@@ -70,6 +71,7 @@ struct PluginsView: View {
                     }
                 }
             }
+            .tableSection()
         }
     }
 

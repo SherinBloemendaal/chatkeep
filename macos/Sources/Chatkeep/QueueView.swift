@@ -73,6 +73,7 @@ struct QueueView: View {
             Divider()
             Button("Remove…", role: .destructive) { app.present(.removeFromQueue(picked.map(\.id))) }
         }
+        .sectionTableStyle()
         .overlay {
             if model.list.isLoading, model.entries.isEmpty {
                 LoadingView(text: "Reading the queue…")
@@ -95,6 +96,7 @@ struct QueueView: View {
             }
             .padding(10)
         }
+        .tableSection()
         .onChange(of: model.selection) {
             if !model.selection.isEmpty { showsDetails = true }
         }
@@ -135,25 +137,22 @@ struct QueueView: View {
         .task { model.load() }
     }
 
-    /// A floating glass bar with what waits and the button that runs it.
+    /// A section under the list with what waits and the button that runs it.
     private var runBar: some View {
-        GlassGroup(spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: "tray.full.fill").foregroundStyle(Theme.teal)
-                Text(model.pendingCount == 1 ? "1 change waits to run" : "\(model.pendingCount) changes wait to run")
-                    .fontWeight(.medium)
-                Text("Close Cursor and Claude Code first.")
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Button("Run Queue…", systemImage: "play.fill") { app.present(.runQueue) }
-                    .primaryActionStyle()
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
-            .chatkeepGlass(in: Capsule())
+        HStack(spacing: 12) {
+            Image(systemName: "tray.full.fill").foregroundStyle(Theme.teal)
+            Text(model.pendingCount == 1 ? "1 change waits to run" : "\(model.pendingCount) changes wait to run")
+                .fontWeight(.medium)
+            Text("Close Cursor and Claude Code first.")
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("Run Queue…", systemImage: "play.fill") { app.present(.runQueue) }
+                .primaryActionStyle()
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .sectionCard()
     }
 
     private var subtitle: String {
@@ -225,7 +224,8 @@ struct QueueEntryDetails: View {
                     DetailRow(label: "ID", value: entry.id, monospaced: true)
                 }
             }
-            .formStyle(.grouped)
+            .groundedForm()
+            .groundBackground()
         } else {
             ContentUnavailableView(
                 entries.isEmpty ? "No Entry Selected" : "\(entries.count) Entries Selected",

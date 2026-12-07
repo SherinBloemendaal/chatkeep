@@ -29,6 +29,7 @@ struct EnvironmentRestoreSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .groundBackground()
         .interactiveDismissDisabled(flow.isBusy)
         .onAppear { check() }
     }

@@ -252,9 +252,10 @@ struct AccountsView: View {
             VStack(spacing: 0) {
                 accountsTable
                     .frame(height: tableHeight)
+                    .tableSection()
                 ScrollView {
                     profilesSection
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 16)
                 }
             }
@@ -345,6 +346,7 @@ struct AccountsView: View {
             }
             .width(min: 90, ideal: 130)
         }
+        .sectionTableStyle()
         .contextMenu(forSelectionType: Account.ID.self) { ids in
             if let account = model.accounts.first(where: { ids.contains($0.id) }) {
                 Button("Name…") { model.startRenaming(account) }
@@ -450,7 +452,7 @@ struct ProfileCard: View {
                 .padding(.bottom, 12)
             }
         }
-        .cardBackground()
+        .sectionCard()
     }
 
     private var header: some View {
@@ -502,6 +504,7 @@ struct MemberChip: View {
     /// Why the account cannot be taken out; `nil` when it can.
     let removeProblem: String?
     let remove: () -> Void
+    @Environment(\.sectionDepth) private var depth
 
     var body: some View {
         HStack(spacing: 5) {
@@ -522,7 +525,7 @@ struct MemberChip: View {
         .padding(.leading, 9)
         .padding(.trailing, 7)
         .frame(height: 26)
-        .background(Color.primary.opacity(0.045), in: Capsule())
+        .background(Theme.surface(depth: depth + 1), in: Capsule())
         .help(member.email ?? "Unknown e-mail address")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(member.email.map { "\(label), \($0)" } ?? label)
@@ -701,6 +704,7 @@ struct NameAccountSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+        .groundBackground()
         .onAppear { isFocused = true }
     }
 

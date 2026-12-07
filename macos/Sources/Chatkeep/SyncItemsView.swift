@@ -255,14 +255,19 @@ struct SyncItemsTable: View {
     }
 
     var body: some View {
+        // The table and the strip of the selected row share one section.
         VStack(spacing: 0) {
-            switch part {
-            case .chats: chats
-            case .tasks: tasks
-            case .environments: environments
+            Group {
+                switch part {
+                case .chats: chats
+                case .tasks: tasks
+                case .environments: environments
+                }
             }
+            .sectionTableStyle()
             strip
         }
+        .tableSection()
     }
 
     @TableRowBuilder<SyncItemRow>

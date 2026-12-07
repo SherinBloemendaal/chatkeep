@@ -65,7 +65,7 @@ struct AboutView: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .groundedForm()
             .scrollDisabled(true)
             Link(destination: Self.repository) {
                 Label("Chatkeep on GitHub", systemImage: "arrow.up.right.square")
@@ -73,6 +73,7 @@ struct AboutView: View {
         }
         .padding(24)
         .frame(width: 480)
+        .groundBackground()
         .task {
             guard let runner else { return }
             do throws(ChatkeepError) {

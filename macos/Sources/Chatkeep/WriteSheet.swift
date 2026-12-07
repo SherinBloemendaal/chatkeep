@@ -84,7 +84,7 @@ struct WriteSheet<Payload: ReportPayload, Fields: View, Extra: View>: View {
                         .id(Self.outcomeID)
                     }
                 }
-                .formStyle(.grouped)
+                .groundedForm()
                 .onChange(of: stageName) {
                     withAnimation(.smooth) { proxy.scrollTo(Self.outcomeID, anchor: .top) }
                 }
@@ -96,6 +96,7 @@ struct WriteSheet<Payload: ReportPayload, Fields: View, Extra: View>: View {
                 .padding(.vertical, 14)
         }
         .frame(minWidth: 560, idealWidth: 640, maxWidth: .infinity, minHeight: 440, idealHeight: 640, maxHeight: .infinity)
+        .groundBackground()
         .interactiveDismissDisabled(flow.isBusy)
         .onAppear {
             if previewAutomatically, let command { flow.preview(command, with: app.runner) }
@@ -370,7 +371,7 @@ struct ReportView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
+        .sectionCard()
     }
 
     @ViewBuilder

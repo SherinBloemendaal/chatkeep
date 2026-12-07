@@ -38,8 +38,8 @@ struct AccountTallyCell: View {
     }
 }
 
-/// Under a table: the selected row's name and one chip per account, wrapping onto more lines,
-/// so every account shows by name however many there are.
+/// Under a table, at the bottom of the table's section: the selected row's name and one chip
+/// per account, wrapping onto more lines, so every account shows by name however many there are.
 struct AccountStrip: View {
     let title: String
     let entries: [AccountEntry]
@@ -71,7 +71,6 @@ struct AccountStrip: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.03))
         .overlay(alignment: .top) { Divider() }
     }
 

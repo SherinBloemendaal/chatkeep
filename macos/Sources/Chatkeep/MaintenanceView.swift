@@ -46,7 +46,7 @@ struct MaintenanceView: View {
             claudeSection
             doctorSection
         }
-        .formStyle(.grouped)
+        .groundedForm()
         .toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") { model.load() }
                 .help("Read everything on this page again")

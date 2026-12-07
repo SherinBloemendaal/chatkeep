@@ -13,6 +13,7 @@ struct ContentView: View {
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .groundBackground()
                 .navigationTitle(app.screen.title)
         }
         .navigationSplitViewStyle(.balanced)

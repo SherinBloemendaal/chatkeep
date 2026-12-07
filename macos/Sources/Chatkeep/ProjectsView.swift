@@ -16,7 +16,6 @@ struct ProjectsView: View {
         HStack(spacing: 0) {
             projectTable
                 .frame(minWidth: 420, idealWidth: 560, maxWidth: 720, maxHeight: .infinity)
-            Divider()
             ProjectDetailPane(model: model)
                 .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -73,6 +72,7 @@ struct ProjectsView: View {
                     .contextMenu { ProjectActions(project: project) }
             }
         }
+        .sectionTableStyle()
         .overlay { overlay }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let error = model.error {
@@ -80,6 +80,7 @@ struct ProjectsView: View {
                     .padding(10)
             }
         }
+        .tableSection()
     }
 
     @ViewBuilder
@@ -229,7 +230,6 @@ struct ProjectDetailPane: View {
         if let project = model.selectedProject {
             VStack(spacing: 0) {
                 ProjectHeader(project: project, model: model)
-                Divider()
                 ChatList(model: model, project: project)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -393,6 +393,7 @@ struct ChatList: View {
                 }
             }
         }
+        .sectionTableStyle()
         .overlay {
             if model.detail.isLoading, chats.isEmpty {
                 LoadingView(text: "Reading chats…") { model.detail.stop() }
@@ -402,6 +403,7 @@ struct ChatList: View {
                 ContentUnavailableView("No Chats", systemImage: "bubble.left", description: Text("This project has no chats left."))
             }
         }
+        .tableSection()
     }
 
     private func chatHelp(_ chat: Chat) -> String {
