@@ -1,0 +1,810 @@
+{
+  "ok": true,
+  "command": "claude gateway ls",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "store_path": "/Users/me/.chatkeep/gateway/connectors.json",
+        "keychain": true,
+        "app": {
+          "config_path": "/Users/me/Library/Application Support/Claude/claude_desktop_config.json",
+          "installed": true,
+          "points_here": true,
+          "command": "/Users/me/.chatkeep/bin/chatkeep",
+          "binary": "/Users/me/.chatkeep/bin/chatkeep",
+          "args": [
+            "claude",
+            "gateway",
+            "serve"
+          ]
+        },
+        "connectors": [
+          {
+            "key": "cloudflare_api",
+            "name": "Cloudflare API",
+            "url": "https://mcp.cloudflare.example/mcp?token=abc",
+            "url_shown": "https://mcp.cloudflare.example/mcp?...",
+            "url_masked": true,
+            "prefix": "cloudflare_api",
+            "auth": "oauth",
+            "state": "ready",
+            "enabled": true,
+            "listed": true,
+            "added_at": "2026-12-01T09:00:00Z",
+            "tools_total": 14,
+            "tools_enabled": 12,
+            "tools_read_at": "2026-12-07T09:40:02Z",
+            "tools": [
+              {
+                "name": "search",
+                "exposed_name": "cloudflare_api__search",
+                "title": null,
+                "description": "Search the Cloudflare API",
+                "enabled": true
+              },
+              {
+                "name": "tool_01",
+                "exposed_name": "cloudflare_api__tool_01",
+                "title": null,
+                "description": "Tool number 1",
+                "enabled": true
+              },
+              {
+                "name": "tool_02",
+                "exposed_name": "cloudflare_api__tool_02",
+                "title": null,
+                "description": "Tool number 2",
+                "enabled": true
+              },
+              {
+                "name": "tool_03",
+                "exposed_name": "cloudflare_api__tool_03",
+                "title": null,
+                "description": "Tool number 3",
+                "enabled": true
+              },
+              {
+                "name": "tool_04",
+                "exposed_name": "cloudflare_api__tool_04",
+                "title": null,
+                "description": "Tool number 4",
+                "enabled": true
+              },
+              {
+                "name": "tool_05",
+                "exposed_name": "cloudflare_api__tool_05",
+                "title": null,
+                "description": "Tool number 5",
+                "enabled": true
+              },
+              {
+                "name": "tool_06",
+                "exposed_name": "cloudflare_api__tool_06",
+                "title": null,
+                "description": "Tool number 6",
+                "enabled": true
+              },
+              {
+                "name": "tool_07",
+                "exposed_name": "cloudflare_api__tool_07",
+                "title": null,
+                "description": "Tool number 7",
+                "enabled": true
+              },
+              {
+                "name": "tool_08",
+                "exposed_name": "cloudflare_api__tool_08",
+                "title": null,
+                "description": "Tool number 8",
+                "enabled": true
+              },
+              {
+                "name": "tool_09",
+                "exposed_name": "cloudflare_api__tool_09",
+                "title": null,
+                "description": "Tool number 9",
+                "enabled": true
+              },
+              {
+                "name": "tool_10",
+                "exposed_name": "cloudflare_api__tool_10",
+                "title": null,
+                "description": "Tool number 10",
+                "enabled": true
+              },
+              {
+                "name": "tool_11",
+                "exposed_name": "cloudflare_api__tool_11",
+                "title": null,
+                "description": "Tool number 11",
+                "enabled": true
+              },
+              {
+                "name": "tool_12",
+                "exposed_name": "cloudflare_api__tool_12",
+                "title": null,
+                "description": "Tool number 12",
+                "enabled": false
+              },
+              {
+                "name": "tool_13",
+                "exposed_name": "cloudflare_api__tool_13",
+                "title": null,
+                "description": "Tool number 13",
+                "enabled": false
+              }
+            ],
+            "last_error": null,
+            "sign_in": {
+              "issuer": "https://auth.cloudflare.example",
+              "client_id": "cf1",
+              "scopes": [
+                "read"
+              ],
+              "resource": null,
+              "token_endpoint": "https://auth.cloudflare.example/token"
+            },
+            "also_in_claude": [
+              {
+                "member": "310c27f1-df40-42ae-b1c7-e12574811802/d68212da-94ca-4311-9743-1c72b0f9362b",
+                "label": "Work",
+                "name": "Cloudflare"
+              },
+              {
+                "member": "9efbfc68-3574-4c71-94bc-b94c905d05d0/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+                "label": "Home",
+                "name": "Cloudflare"
+              },
+              {
+                "member": "c051b75b-a5b7-4612-b2d0-f33553cc774f/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+                "label": "c051b75b",
+                "name": "CF"
+              }
+            ]
+          },
+          {
+            "key": "sentry",
+            "name": "Sentry",
+            "url": "https://mcp.sentry.dev/mcp",
+            "url_shown": "https://mcp.sentry.dev/mcp",
+            "url_masked": false,
+            "prefix": "sentry",
+            "auth": "oauth",
+            "state": "ready",
+            "enabled": true,
+            "listed": true,
+            "added_at": "2026-12-01T09:00:00Z",
+            "tools_total": 70,
+            "tools_enabled": 70,
+            "tools_read_at": "2026-12-07T08:00:00Z",
+            "tools": [
+              {
+                "name": "t0",
+                "exposed_name": "sentry__t0",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t1",
+                "exposed_name": "sentry__t1",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t2",
+                "exposed_name": "sentry__t2",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t3",
+                "exposed_name": "sentry__t3",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t4",
+                "exposed_name": "sentry__t4",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t5",
+                "exposed_name": "sentry__t5",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t6",
+                "exposed_name": "sentry__t6",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t7",
+                "exposed_name": "sentry__t7",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t8",
+                "exposed_name": "sentry__t8",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t9",
+                "exposed_name": "sentry__t9",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t10",
+                "exposed_name": "sentry__t10",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t11",
+                "exposed_name": "sentry__t11",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t12",
+                "exposed_name": "sentry__t12",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t13",
+                "exposed_name": "sentry__t13",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t14",
+                "exposed_name": "sentry__t14",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t15",
+                "exposed_name": "sentry__t15",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t16",
+                "exposed_name": "sentry__t16",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t17",
+                "exposed_name": "sentry__t17",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t18",
+                "exposed_name": "sentry__t18",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t19",
+                "exposed_name": "sentry__t19",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t20",
+                "exposed_name": "sentry__t20",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t21",
+                "exposed_name": "sentry__t21",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t22",
+                "exposed_name": "sentry__t22",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t23",
+                "exposed_name": "sentry__t23",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t24",
+                "exposed_name": "sentry__t24",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t25",
+                "exposed_name": "sentry__t25",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t26",
+                "exposed_name": "sentry__t26",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t27",
+                "exposed_name": "sentry__t27",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t28",
+                "exposed_name": "sentry__t28",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t29",
+                "exposed_name": "sentry__t29",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t30",
+                "exposed_name": "sentry__t30",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t31",
+                "exposed_name": "sentry__t31",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t32",
+                "exposed_name": "sentry__t32",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t33",
+                "exposed_name": "sentry__t33",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t34",
+                "exposed_name": "sentry__t34",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t35",
+                "exposed_name": "sentry__t35",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t36",
+                "exposed_name": "sentry__t36",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t37",
+                "exposed_name": "sentry__t37",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t38",
+                "exposed_name": "sentry__t38",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t39",
+                "exposed_name": "sentry__t39",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t40",
+                "exposed_name": "sentry__t40",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t41",
+                "exposed_name": "sentry__t41",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t42",
+                "exposed_name": "sentry__t42",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t43",
+                "exposed_name": "sentry__t43",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t44",
+                "exposed_name": "sentry__t44",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t45",
+                "exposed_name": "sentry__t45",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t46",
+                "exposed_name": "sentry__t46",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t47",
+                "exposed_name": "sentry__t47",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t48",
+                "exposed_name": "sentry__t48",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t49",
+                "exposed_name": "sentry__t49",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t50",
+                "exposed_name": "sentry__t50",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t51",
+                "exposed_name": "sentry__t51",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t52",
+                "exposed_name": "sentry__t52",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t53",
+                "exposed_name": "sentry__t53",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t54",
+                "exposed_name": "sentry__t54",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t55",
+                "exposed_name": "sentry__t55",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t56",
+                "exposed_name": "sentry__t56",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t57",
+                "exposed_name": "sentry__t57",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t58",
+                "exposed_name": "sentry__t58",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t59",
+                "exposed_name": "sentry__t59",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t60",
+                "exposed_name": "sentry__t60",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t61",
+                "exposed_name": "sentry__t61",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t62",
+                "exposed_name": "sentry__t62",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t63",
+                "exposed_name": "sentry__t63",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t64",
+                "exposed_name": "sentry__t64",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t65",
+                "exposed_name": "sentry__t65",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t66",
+                "exposed_name": "sentry__t66",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t67",
+                "exposed_name": "sentry__t67",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t68",
+                "exposed_name": "sentry__t68",
+                "title": null,
+                "description": null,
+                "enabled": true
+              },
+              {
+                "name": "t69",
+                "exposed_name": "sentry__t69",
+                "title": null,
+                "description": null,
+                "enabled": true
+              }
+            ],
+            "last_error": {
+              "at": "2026-12-07T14:02:00Z",
+              "message": "Sentry does not answer."
+            },
+            "sign_in": null,
+            "also_in_claude": []
+          },
+          {
+            "key": "linear",
+            "name": "Linear",
+            "url": "https://mcp.linear.app/mcp",
+            "url_shown": "https://mcp.linear.app/mcp",
+            "url_masked": false,
+            "prefix": "linear",
+            "auth": "oauth",
+            "state": "sign_in_again",
+            "enabled": true,
+            "listed": false,
+            "added_at": "2026-12-01T09:00:00Z",
+            "tools_total": 1,
+            "tools_enabled": 1,
+            "tools_read_at": "2026-12-06T09:00:00Z",
+            "tools": [
+              {
+                "name": "list_issues",
+                "exposed_name": "linear__list_issues",
+                "title": null,
+                "description": "List issues",
+                "enabled": true
+              }
+            ],
+            "last_error": {
+              "at": "2026-12-07T10:00:00Z",
+              "message": "Sign in to Linear again in Chatkeep."
+            },
+            "sign_in": null,
+            "also_in_claude": []
+          },
+          {
+            "key": "internal_tracker",
+            "name": "Internal tracker",
+            "url": "https://tracker.example/mcp",
+            "url_shown": "https://tracker.example/mcp",
+            "url_masked": false,
+            "prefix": "internal_tracker",
+            "auth": "key",
+            "state": "signed_out",
+            "enabled": true,
+            "listed": false,
+            "added_at": "2026-12-01T09:00:00Z",
+            "tools_total": 0,
+            "tools_enabled": 0,
+            "tools_read_at": null,
+            "tools": [],
+            "last_error": null,
+            "sign_in": null,
+            "also_in_claude": []
+          },
+          {
+            "key": "docs",
+            "name": "Docs",
+            "url": "http://127.0.0.1:8123/mcp",
+            "url_shown": "http://127.0.0.1:8123/mcp",
+            "url_masked": false,
+            "prefix": "docs",
+            "auth": "none",
+            "state": "ready",
+            "enabled": true,
+            "listed": true,
+            "added_at": "2026-12-01T09:00:00Z",
+            "tools_total": 2,
+            "tools_enabled": 2,
+            "tools_read_at": "2026-12-07T09:41:00Z",
+            "tools": [
+              {
+                "name": "read",
+                "exposed_name": "docs__read",
+                "title": null,
+                "description": "Read a page",
+                "enabled": true
+              },
+              {
+                "name": "write",
+                "exposed_name": "docs__write",
+                "title": null,
+                "description": "Write a page",
+                "enabled": true
+              }
+            ],
+            "last_error": null,
+            "sign_in": null,
+            "also_in_claude": []
+          },
+          {
+            "key": "plane",
+            "name": "Plane",
+            "url": "https://mcp.plane.so/http/mcp",
+            "url_shown": "https://mcp.plane.so/http/mcp",
+            "url_masked": false,
+            "prefix": "plane",
+            "auth": "oauth",
+            "state": "ready",
+            "enabled": false,
+            "listed": false,
+            "added_at": "2026-12-01T09:00:00Z",
+            "tools_total": 1,
+            "tools_enabled": 1,
+            "tools_read_at": "2026-12-05T09:00:00Z",
+            "tools": [
+              {
+                "name": "list",
+                "exposed_name": "plane__list",
+                "title": null,
+                "description": "List work items",
+                "enabled": true
+              }
+            ],
+            "last_error": null,
+            "sign_in": null,
+            "also_in_claude": [
+              {
+                "member": "310c27f1-df40-42ae-b1c7-e12574811802/d68212da-94ca-4311-9743-1c72b0f9362b",
+                "label": "Work",
+                "name": "Plane"
+              },
+              {
+                "member": "9efbfc68-3574-4c71-94bc-b94c905d05d0/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+                "label": "Home",
+                "name": "Plane"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

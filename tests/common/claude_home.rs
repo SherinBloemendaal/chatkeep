@@ -1,7 +1,7 @@
 //! A fake `~/.claude`, `~/.claude.json`, and Claude desktop app folder.
 
 use anyhow::Result;
-use chatkeep::claude::{self, ops, slug::project_slug};
+use chatkeep::claude::{self, gateway, ops, slug::project_slug};
 use chatkeep::cursor::process::{ProcessInfo, ProcessSource};
 use serde_json::{Value, json};
 use std::fs;
@@ -30,6 +30,27 @@ pub fn process(pid: u32, exe: &str) -> ProcessInfo {
         name: exe.rsplit('/').next().unwrap_or(exe).to_string(),
         exe: Some(PathBuf::from(exe)),
         args: Vec::new(),
+    }
+}
+
+/// Gateway hooks that never reach the real Keychain, a browser or stdin.
+pub fn gateway_hooks() -> gateway::Hooks {
+    struct NoBrowser;
+    impl gateway::Browser for NoBrowser {
+        fn open(&self, _url: &str) -> Result<()> {
+            anyhow::bail!("tests open no browser")
+        }
+    }
+    struct NoInput;
+    impl gateway::KeyInput for NoInput {
+        fn read(&self, _interactive: bool) -> Result<String> {
+            anyhow::bail!("tests read no stdin")
+        }
+    }
+    gateway::Hooks {
+        keychain: Arc::new(gateway::secrets::Memory::default()),
+        browser: Arc::new(NoBrowser),
+        input: Arc::new(NoInput),
     }
 }
 
@@ -62,6 +83,7 @@ impl Home {
             cache: true,
             fresh: false,
             session_account: None,
+            gateway: gateway_hooks(),
         };
         Self {
             _root: root,

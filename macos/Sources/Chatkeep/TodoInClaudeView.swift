@@ -14,11 +14,12 @@ struct TodoInClaudeView: View {
         let todo = model.todo
         content(todo)
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let error = model.connectorTodo.error ?? model.pluginTodo.error {
+                if let error = model.connectorTodo.error ?? model.pluginTodo.error ?? model.gatewayList.error {
                     BannerStack {
                         ErrorNotice(error: error, retry: refresh) {
                             model.connectorTodo.error = nil
                             model.pluginTodo.error = nil
+                            model.gatewayList.error = nil
                         }
                     }
                 }
@@ -50,9 +51,9 @@ struct TodoInClaudeView: View {
             LoadingView(text: "Working out what differs…")
         } else if model.hasLoadedTodo, todo.count == 0, todo.unknownAccounts.isEmpty {
             ContentUnavailableView(
-                "Nothing to Do in Claude",
+                "Nothing Left to Do in Claude",
                 systemImage: "checkmark.circle",
-                description: Text("Every account has the same connectors and plugins.")
+                description: Text("Your own services go through Chatkeep. No account misses a connector of Anthropic or a plugin.")
             )
         } else {
             ScrollView {
@@ -60,7 +61,7 @@ struct TodoInClaudeView: View {
                     if todo.count > 0 {
                         NoticeBanner(
                             kind: .wait,
-                            title: Self.bannerTitle(steps: todo.count, accounts: todo.open.count),
+                            title: TodoBanner.title(steps: todo.count, accounts: todo.open.count),
                             text: TodoBanner.text(app: claudeApp)
                         )
                     }
@@ -94,13 +95,6 @@ struct TodoInClaudeView: View {
                 .padding(.vertical, 12)
             }
         }
-    }
-
-    /// `4 steps are left for you in Claude`; with cards folded away it also says over how many
-    /// accounts: `13 steps are left for you in Claude, in 6 accounts`.
-    static func bannerTitle(steps: Int, accounts: Int) -> String {
-        let title = steps == 1 ? "1 step is left for you in Claude" : "\(steps) steps are left for you in Claude"
-        return accounts > TodoFolding.alwaysUnfolded ? "\(title), in \(accounts) accounts" : title
     }
 
     private func email(of account: TodoList.Account) -> String? {

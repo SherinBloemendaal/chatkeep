@@ -22,14 +22,16 @@ public struct ChatkeepRunner: Sendable {
         }
     }
 
+    /// `input` goes to the tool on stdin, such as a key, which never stands in the arguments.
     @concurrent
-    public func run<Payload: ResultPayload>(_ command: Command<Payload>) async throws(ChatkeepError) -> Response<Payload> {
+    public func run<Payload: ResultPayload>(_ command: Command<Payload>, input: Data? = nil) async throws(ChatkeepError) -> Response<Payload> {
         let output: ProcessOutput
         do {
             output = try await ProcessOutput.capture(
                 executable: executable,
                 arguments: command.argv,
-                stoppable: !command.changesData
+                input: input,
+                stoppable: command.stoppable
             )
         } catch let error as ChatkeepError {
             throw error
@@ -65,7 +67,7 @@ struct ProcessOutput: Sendable {
     }
 
     @concurrent
-    static func capture(executable: URL, arguments: [String], stoppable: Bool) async throws -> ProcessOutput {
+    static func capture(executable: URL, arguments: [String], input: Data? = nil, stoppable: Bool) async throws -> ProcessOutput {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -73,7 +75,8 @@ struct ProcessOutput: Sendable {
         var environment = ProcessInfo.processInfo.environment
         environment["NO_COLOR"] = "1"
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        let stdin = input.map { _ in Pipe() }
+        process.standardInput = stdin ?? FileHandle.nullDevice
         let stdout = Pipe()
         let stderr = Pipe()
         process.standardOutput = stdout
@@ -88,6 +91,16 @@ struct ProcessOutput: Sendable {
         }
         try process.run()
         let pid = process.processIdentifier
+        if let stdin, let input {
+            // Written off this task and closed, so the tool reads it to its end. A tool that
+            // exits before it read everything must not take the app down with SIGPIPE.
+            let handle = stdin.fileHandleForWriting
+            _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+            DispatchQueue.global(qos: .userInitiated).async {
+                try? handle.write(contentsOf: input)
+                try? handle.close()
+            }
+        }
 
         let outHandle = stdout.fileHandleForReading
         let errHandle = stderr.fileHandleForReading

@@ -1,89 +1,85 @@
 import ChatkeepKit
 import SwiftUI
 
-/// Which account has which connector, counted in one column with every account of the selected
-/// one under the table, and what is local on this Mac.
+/// The connectors Chatkeep hands on to the Claude app, for every account at once, then the ones
+/// that only accounts have in Claude itself. Under the table: what is going on with the
+/// selected one.
 struct ConnectorsView: View {
     @Bindable var model: ConnectorsModel
     @Environment(AppModel.self) private var app
 
-    static let pageHelp = """
-    Connectors belong to one account and are kept by Anthropic. Chatkeep cannot change them. It shows what the Claude app saved about them on this Mac: the chats of the last 14 days of each account, taken together. Unknown means an account has no chat on this Mac from the last 30 days, so it cannot be told.
-
-    Local means set up in Claude Code on this Mac. That works under every account in Claude Code and in the Code tab of the Claude app. Chat and Cowork do not use it.
-
-    Make Local adds a connector there, so you sign in once for all accounts. What has to change in an account itself is listed under To Do in Claude.
-    """
+    static let pageHelp = "The services Chatkeep hands on to the Claude app on this Mac, for every account at once. claude.ai in a browser and Claude on a phone do not see them"
 
     var body: some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if model.connectorList.error != nil || model.connectorList.hasLoaded {
-                    BannerStack {
-                        if let error = model.connectorList.error {
-                            ErrorNotice(error: error, retry: { model.loadAll() }, dismiss: { model.connectorList.error = nil })
-                        }
-                        if model.connectorList.hasLoaded {
-                            LocalBanners(
-                                model: model,
-                                noun: "connectors",
-                                notInEveryAccount: model.connectorList.value?.notInEveryAccount,
-                                isSame: isSame
-                            )
-                            unknownBanner
-                        }
-                    }
-                }
-            }
+            .safeAreaInset(edge: .top, spacing: 0) { banners }
             .pageTitle("Connectors", help: Self.pageHelp)
             .toolbar { toolbar }
             .task {
+                // The badges may have read the gateway's list already, but not the rest, and
+                // no service was asked for its tools yet.
                 if !model.connectorList.hasLoaded { model.loadAll() }
+                if !model.hasRefreshed, !model.isRefreshing { model.refreshGateway() }
+            }
+            .onChange(of: app.accounts.app) { _, claudeApp in
+                model.noteClaudeApp(claudeApp)
             }
     }
 
-    /// Every account that can be told has every connector.
-    private var isSame: Bool {
-        guard let list = model.connectorList.value else { return false }
-        return !list.connectors.isEmpty && list.notInEveryAccount == 0 && list.unknownAccounts.isEmpty
-    }
+    // MARK: - Notices
 
     @ViewBuilder
-    private var unknownBanner: some View {
-        let unknown = model.connectorList.value?.unknownAccounts ?? []
-        if !unknown.isEmpty {
-            let one = unknown.count == 1
-            NoticeBanner(
-                kind: .wait,
-                title: "\(NameList.sentence(unknown.map { model.label(for: $0.member) })) \(one ? "has" : "have") not been used on this Mac for over 30 days",
-                text: one
-                    ? "Chatkeep cannot tell which connectors it has. Open it once in the Claude app and they show here."
-                    : "Chatkeep cannot tell which connectors they have. Open each of them once in the Claude app and they show here."
-            )
+    private var banners: some View {
+        let errors = [model.gatewayList.error, model.refreshError, model.actionError, model.connectorList.error].compactMap(\.self)
+        let notices = model.notices
+        if !errors.isEmpty || !notices.isEmpty {
+            BannerStack {
+                if let error = model.gatewayList.error {
+                    ErrorNotice(error: error, retry: { model.loadAll() }, dismiss: { model.gatewayList.error = nil })
+                }
+                if let error = model.refreshError {
+                    ErrorNotice(error: error, retry: { model.refreshGateway() }, dismiss: { model.refreshError = nil })
+                }
+                if let error = model.actionError {
+                    ErrorNotice(error: error, dismiss: { model.actionError = nil })
+                }
+                if let error = model.connectorList.error {
+                    ErrorNotice(error: error, retryTitle: "Refresh", retry: { model.loadAll() }, dismiss: { model.connectorList.error = nil })
+                }
+                ForEach(notices) { notice in
+                    GatewayNoticeBanner(notice: notice, model: model)
+                }
+            }
         }
     }
 
+    // MARK: - Content
+
     @ViewBuilder
     private var content: some View {
-        if model.connectorList.isLoading, model.connectors.isEmpty {
-            LoadingView(text: "Reading connectors…")
-        } else if model.connectorList.hasLoaded, model.connectors.isEmpty {
-            ContentUnavailableView(
-                "No Connectors",
-                systemImage: "powerplug",
-                description: Text("No account has a connector the Claude app saved on this Mac, and no server is set up here.")
-            )
+        let rows = model.rows
+        if isLoading {
+            LoadingView(text: "Asking each service for its tools…")
+        } else if rows.isEmpty, model.gatewayList.hasLoaded {
+            ContentUnavailableView {
+                Label("No Connectors Yet", systemImage: "powerplug")
+            } description: {
+                Text("Add a service once. Chatkeep signs in to it and every account of the Claude app gets its tools.")
+            } actions: {
+                Button("Add Connector…") { model.addConnector(in: app) }
+                    .primaryActionStyle()
+            }
         } else {
             VStack(spacing: 0) {
-                table
+                table(rows)
                     .sectionTableStyle()
-                if let connector = model.selectedConnector {
-                    AccountStrip(
-                        title: connector.name,
-                        entries: entries(of: connector),
-                        noAccounts: "A server on this Mac. It belongs to no account."
-                    ) { entry in
-                        help(for: entry, connector: connector)
+                if let row = model.selectedRow {
+                    TableStrip(title: row.name) {
+                        WrappingLayout(spacing: 6) {
+                            ForEach(Array(stripChips(of: row).enumerated()), id: \.offset) { _, chip in
+                                GatewayChipView(chip: chip, inStrip: true)
+                            }
+                        }
                     }
                 }
             }
@@ -91,118 +87,214 @@ struct ConnectorsView: View {
         }
     }
 
-    private var accounts: [ConnectorAccount] { model.connectorList.value?.accounts ?? [] }
-
-    /// Every account and how it holds the connector. One that comes with every account, or is
-    /// set up in the Claude app itself, is there for all of them.
-    private func entries(of connector: Connector) -> [AccountEntry] {
-        let everyone = connector.builtIn || connector.origin == .desktopApp
-        return accounts.map { account in
-            AccountEntry(model.label(for: account.member), everyone ? .has : connector.presence(in: account).mark)
-        }
+    /// The first read, and the first time this run that every service is asked for its tools.
+    private var isLoading: Bool {
+        if !model.gatewayList.hasLoaded { return model.gatewayList.error == nil }
+        return model.isRefreshing && !model.hasRefreshed && model.refreshError == nil
     }
 
-    /// The tooltip of one account in the strip: when it last had the connector, or why it is
-    /// not known.
-    private func help(for entry: AccountEntry, connector: Connector) -> String? {
-        guard let account = accounts.first(where: { model.label(for: $0.member) == entry.name }) else { return nil }
-        let name = entry.name
-        switch entry.mark {
-        case .has:
-            return connector.lastSeen(in: account).map { "\(name) has \(connector.name), last seen in a chat \(Format.day($0))" }
-        case .missing:
-            return "\(name) does not have \(connector.name): none of its recent chats had it"
-        case .unknown:
-            return account.seenAt.map { "Unknown: \(name)'s last chat was \(Format.day($0)), too long ago to tell" }
-                ?? "Unknown: the Claude app saved nothing about this account in the last 30 days."
-        default:
-            return nil
-        }
+    private func stripChips(of row: ConnectorRow) -> [GatewayChip] {
+        ConnectorCells.strip(
+            row,
+            trouble: model.trouble(of: row),
+            app: model.appState ?? .notYet,
+            renewable: row.gateway?.signIn?.renewable,
+            label: model.label(for:),
+            time: Self.time
+        )
     }
 
-    private var table: some View {
-        Table(model.connectors, selection: $model.connectorSelection) {
-            TableColumn("Connector") { connector in
-                Text(connector.name)
+    /// `14:02` today, with the day before it on another day.
+    private static func time(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func table(_ rows: [ConnectorRow]) -> some View {
+        Table(rows, selection: $model.rowSelection) {
+            TableColumn("Connector") { row in
+                Text(row.name)
             }
             .width(min: 120, ideal: 170)
-            TableColumn("Address") { connector in
-                AddressCell(connector: connector)
+            TableColumn("Address") { row in
+                AddressCell(url: row.shownAddress.url, masked: row.shownAddress.masked)
             }
-            .width(min: 160, ideal: 260)
-            TableColumn("From") { connector in
-                Text(connector.origin.title)
-                    .help(Self.originHelp(connector.origin))
+            .width(min: 160, ideal: 240)
+            TableColumn("Sign-in") { row in
+                switch ConnectorCells.signIn(row, trouble: model.trouble(of: row)) {
+                case .chip(let chip):
+                    GatewayChipView(chip: chip)
+                case .button(let title):
+                    let problem = ConnectorActions.signInProblem(row, list: model.gateway)
+                    Button(title) {
+                        if let connector = row.gateway { model.signIn(connector, in: app) }
+                    }
+                    .secondaryActionStyle()
+                    .controlSize(.small)
+                    .disabled(problem != nil)
+                    .help(problem ?? title)
+                }
             }
-            .width(min: 70, ideal: 100)
-            TableColumn("Accounts") { connector in
-                AccountTallyCell(tally: AccountTally(entries(of: connector)))
+            .width(min: 110, ideal: 130)
+            TableColumn("Tools") { row in
+                GatewayChipView(chip: ConnectorCells.tools(row))
             }
-            .width(min: 150, ideal: 220)
-            TableColumn("Local on This Mac") { connector in
-                LocalServerCell(connector: connector, model: model)
+            .width(min: 100, ideal: 130)
+            TableColumn("In Claude") { row in
+                GatewayChipView(chip: ConnectorCells.inClaude(row, trouble: model.trouble(of: row), app: model.appState ?? .notYet))
             }
             .width(min: 130, ideal: 160)
         }
-        .contextMenu(forSelectionType: Connector.ID.self) { ids in
-            if let connector = model.connectors.first(where: { ids.contains($0.id) }) {
-                // An item that is switched off says why in its own title: a menu shows no
-                // tooltip for it.
-                let make = model.makeLocalProblem(for: connector)
-                let remove = model.removeLocalProblem(for: connector)
-                let copy = ConnectorsModel.copyAddressProblem(for: connector)
-                Button(MenuTitle.make("Make Local…", unavailable: make)) { app.present(.makeConnectorLocal(connector)) }
-                    .disabled(make != nil)
-                Button(MenuTitle.make("Remove Local…", unavailable: remove)) { app.present(.removeLocalConnector(connector)) }
-                    .disabled(remove != nil)
-                Divider()
-                Button("Copy Name") { Reveal.copy(connector.name) }
-                Button(MenuTitle.make("Copy Address", unavailable: copy)) {
-                    if let url = connector.url { Reveal.copy(url) }
-                }
-                .disabled(copy != nil)
+        .contextMenu(forSelectionType: ConnectorRow.ID.self) { ids in
+            if let row = rows.first(where: { ids.contains($0.id) }) {
+                menu(for: row)
             }
         }
     }
 
-    static func originHelp(_ origin: Connector.Origin) -> String {
-        switch origin {
-        case .anthropic: "Anthropic runs this connector itself. It comes with the account."
-        case .custom: "An account added this connector itself."
-        case .desktopApp: "Set up in the Claude app itself, for Chat and Cowork under every account."
-        case .server: "Only set up in Claude Code on this Mac."
+    /// The row's own menu: the actions of the toolbar, with Sign Out next to Sign In. An item
+    /// that is switched off says why in its own title: a menu shows no tooltip for it.
+    @ViewBuilder
+    private func menu(for row: ConnectorRow) -> some View {
+        if let connector = row.gateway {
+            let signIn = ConnectorActions.signInProblem(row, list: model.gateway)
+            let signOut = ConnectorActions.signOutProblem(row)
+            let tools = ConnectorActions.chooseToolsProblem(row)
+            Button(MenuTitle.make("\(ConnectorActions.signInTitle(row))…", unavailable: signIn)) { model.signIn(connector, in: app) }
+                .disabled(signIn != nil)
+            Button(MenuTitle.make("Sign Out…", unavailable: signOut)) { app.present(.gatewaySignOut(connector)) }
+                .disabled(signOut != nil)
+            Divider()
+            Button(MenuTitle.make("Choose Tools…", unavailable: tools)) { app.present(.gatewayTools(connector)) }
+                .disabled(tools != nil)
+            Button(ConnectorActions.switchTitle(row)) { model.switchConnector(connector, in: app) }
+            Button("Rename…") { app.present(.renameGatewayConnector(connector)) }
+            Button("Remove…") { app.present(.removeGatewayConnector(connector)) }
+        } else if let prefill = ConnectorActions.addPrefill(row) {
+            Button("Add Connector…") { app.present(.addGatewayConnector(name: prefill.name, url: prefill.url)) }
         }
+        Divider()
+        let copy = ConnectorActions.copyAddressProblem(row)
+        Button("Copy Name") { Reveal.copy(row.name) }
+        Button(MenuTitle.make("Copy Address", unavailable: copy)) {
+            if let address = ConnectorActions.copyableAddress(row) { Reveal.copy(address) }
+        }
+        .disabled(copy != nil)
     }
+
+    // MARK: - Toolbar
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        let row = model.selectedRow
+        ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarIconButton("Add Connector", systemImage: "plus", problem: ConnectorActions.addProblem(list: model.gateway)) {
+                model.addConnector(in: app)
+            }
+        }
+        ToolbarGap()
         ToolbarItemGroup(placement: .primaryAction) {
             ToolbarIconButton(
-                "Make Local",
-                systemImage: "arrow.down.to.line",
-                problem: model.makeLocalToolbarProblem(on: .connectors)
+                ConnectorActions.signInTitle(row),
+                systemImage: row?.gateway?.auth == .key ? "key" : "person.badge.key",
+                problem: ConnectorActions.signInProblem(row, list: model.gateway)
             ) {
-                model.makeLocal(on: .connectors, in: app)
+                if let connector = row?.gateway { model.signIn(connector, in: app) }
             }
-            ToolbarIconButton("Remove Local", systemImage: "trash", problem: model.removeLocalProblem(on: .connectors)) {
-                model.removeLocal(on: .connectors, in: app)
+            ToolbarIconButton("Choose Tools", systemImage: "checklist", problem: ConnectorActions.chooseToolsProblem(row)) {
+                if let connector = row?.gateway { app.present(.gatewayTools(connector)) }
             }
-            ToolbarIconButton("Copy Address", systemImage: "doc.on.doc", problem: model.copyAddressProblem(on: .connectors)) {
-                if let address = model.selectedAddress(on: .connectors) { Reveal.copy(address) }
+            ToolbarIconButton(ConnectorActions.switchTitle(row), systemImage: "power", problem: ConnectorActions.changeProblem(row)) {
+                if let connector = row?.gateway { model.switchConnector(connector, in: app) }
             }
-            ToolbarIconButton("Refresh", systemImage: "arrow.clockwise") { model.loadAll() }
+            ToolbarIconButton("Rename", systemImage: "pencil", problem: ConnectorActions.changeProblem(row)) {
+                if let connector = row?.gateway { app.present(.renameGatewayConnector(connector)) }
+            }
+            ToolbarIconButton("Remove", systemImage: "trash", problem: ConnectorActions.changeProblem(row)) {
+                if let connector = row?.gateway { app.present(.removeGatewayConnector(connector)) }
+            }
+        }
+        ToolbarGap()
+        ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarIconButton("Copy Address", systemImage: "doc.on.doc", problem: ConnectorActions.copyAddressProblem(row)) {
+                if let address = ConnectorActions.copyableAddress(row) { Reveal.copy(address) }
+            }
+            ToolbarIconButton("Refresh", systemImage: "arrow.clockwise", problem: ConnectorActions.refreshProblem(isRefreshing: model.isRefreshing)) {
+                model.loadAll()
+                model.refreshGateway()
+                // The notice to open the Claude app again goes once the app was quit.
+                app.accounts.loadList()
+            }
         }
     }
 }
 
-/// The address of a connector, with a lock when part of it is hidden.
-struct AddressCell: View {
-    let connector: Connector
+/// One notice of the Connectors page, with its button.
+struct GatewayNoticeBanner: View {
+    let notice: GatewayNotice
+    let model: ConnectorsModel
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let url = connector.url {
+        NoticeBanner(kind: kind, title: notice.title, text: notice.text) {
+            HStack(spacing: 8) {
+                if let action = notice.action, let title = notice.actionTitle {
+                    Button(title) { model.perform(action, in: app) }
+                        .secondaryActionStyle()
+                        .disabled(notice.actionProblem != nil)
+                        .help(notice.actionProblem ?? title)
+                }
+                if notice.dismissible {
+                    Button("Dismiss", systemImage: "xmark") { model.restartDismissed = true }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Hide this message")
+                }
+            }
+        }
+    }
+
+    private var kind: NoticeKind {
+        switch notice.kind {
+        case .decide: .decide
+        case .wait: .wait
+        case .error: .error
+        }
+    }
+}
+
+/// A chip of the Connectors page: green, orange or red, or plain grey words. In the strip under
+/// the table plain words are a grey chip, like the others there.
+struct GatewayChipView: View {
+    let chip: GatewayChip
+    var inStrip = false
+
+    var body: some View {
+        Group {
+            switch chip.tone {
+            case .good: Pill(text: chip.text, color: .green, systemImage: chip.symbol)
+            case .warning: Pill(text: chip.text, color: Theme.warning, systemImage: chip.symbol)
+            case .failure: Pill(text: chip.text, color: Theme.failure, systemImage: chip.symbol)
+            case .plain where inStrip: Pill(text: chip.text, color: .secondary, systemImage: chip.symbol)
+            case .plain: Text(chip.text).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .help(chip.help ?? chip.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(chip.help.map { "\(chip.text). \($0)" } ?? chip.text)
+    }
+}
+
+/// An address, with a lock when part of it is hidden.
+struct AddressCell: View {
+    let url: String?
+    let masked: Bool
+
+    var body: some View {
+        if let url {
             HStack(spacing: 4) {
-                if connector.urlMasked {
+                if masked {
                     Image(systemName: "lock.fill")
                         .foregroundStyle(.secondary)
                         .help("Part of this address is hidden because it may hold a secret.")
@@ -218,47 +310,5 @@ struct AddressCell: View {
         } else {
             Text("It has no address.").foregroundStyle(.tertiary)
         }
-    }
-}
-
-/// Where a connector is local, with the details in the tooltips.
-struct LocalServerCell: View {
-    let connector: Connector
-    let model: ConnectorsModel
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if connector.local.isEmpty {
-                Text(connector.builtIn ? "Comes with the account" : "Not local")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(connector.local, id: \.self) { server in
-                switch server.source {
-                case .claudeCode:
-                    Pill(text: "Local", color: .green, systemImage: "checkmark")
-                        .help("In Claude Code as \(server.name). Ready under every account in Claude Code and in the Code tab of the Claude app.")
-                case .desktopConfig:
-                    Text("Desktop app").foregroundStyle(.secondary)
-                        .help("Set up in the settings of the Claude app as \(server.name). Chat and Cowork use it under every account.")
-                case .extension:
-                    Text("Extension").foregroundStyle(.secondary)
-                        .help("An extension of the Claude app: \(server.name). Chat and Cowork use it under every account.")
-                case .unknown(let raw):
-                    Text(raw).foregroundStyle(.secondary)
-                        .help("Set up on this Mac as \(server.name), in a place this version of the app does not know yet: \(raw).")
-                }
-            }
-            if !connector.duplicateIn.isEmpty {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.warning)
-                    .help(duplicateWords)
-                    .accessibilityLabel(duplicateWords)
-            }
-        }
-    }
-
-    private var duplicateWords: String {
-        let accounts = NameList.sentence(connector.duplicateIn.map { model.label(for: $0) })
-        return "Also a connector of \(accounts). Claude Code in a terminal then uses the local one only; the Code tab of the Claude app may list its tools twice. See To Do in Claude."
     }
 }

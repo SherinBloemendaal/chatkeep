@@ -18,7 +18,6 @@ struct HelpLabel: View {
 /// Who a change to this Mac reaches: every account, by name.
 struct AffectedAccounts: View {
     let accounts: [String]
-    var nextStep: String?
     /// The `claude` program that carries the change out.
     var program: String?
 
@@ -41,11 +40,6 @@ struct AffectedAccounts: View {
                     FlowingPills(texts: accounts)
                 }
             }
-            if let nextStep {
-                Label(nextStep, systemImage: "arrow.turn.down.right")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 }
@@ -63,129 +57,6 @@ struct FlowingPills: View {
 
     private var pills: some View {
         ForEach(texts, id: \.self) { Pill(text: $0, color: .secondary, systemImage: "person.crop.circle") }
-    }
-}
-
-/// `claude connectors make-local`: add a connector to Claude Code for every account.
-struct MakeConnectorLocalSheet: View {
-    let connector: Connector
-    @State private var name: String
-    /// The address the user types when the known one is partly hidden.
-    @State private var url = ""
-    /// `nil`: the tool picks it from the address.
-    @State private var transport: ConnectorTransport?
-    @State private var flow = WriteFlow<ConnectorReport>()
-
-    init(connector: Connector) {
-        self.connector = connector
-        _name = State(initialValue: connector.suggestedName)
-    }
-
-    private var command: WriteCommand<ConnectorReport>? {
-        guard LocalServerName.isValid(name) else { return nil }
-        let typed = url.trimmedOrNil
-        if connector.needsUrl, typed == nil { return nil }
-        return CLI.makeConnectorLocal(connector.key, name: name, url: connector.needsUrl ? typed : nil, transport: transport)
-    }
-
-    var body: some View {
-        WriteSheet(
-            title: "Make \(connector.name) Local",
-            summary: "",
-            applyLabel: "Make Local",
-            command: command,
-            flow: flow,
-            previewAutomatically: !connector.needsUrl,
-            help: "Adds it to Claude Code, for every account on this Mac. You sign in to it there once. Chat and Cowork do not use it.",
-            applyingText: "Adding it to Claude Code…",
-            retriesOnFailure: true
-        ) {
-            Section {
-                LabeledContent {
-                    TextField("Name in Claude Code", text: $name)
-                        .labelsHidden()
-                } label: {
-                    HelpLabel(title: "Name in Claude Code", help: "Claude Code lists the server under this name. Use letters, digits, - and _, and start with a letter or a digit.")
-                }
-                if !LocalServerName.isValid(name) {
-                    Label("Use letters, digits, - and _ only, and start with a letter or a digit.", systemImage: "exclamationmark.circle.fill")
-                        .foregroundStyle(Theme.failure)
-                        .font(.callout)
-                }
-                if connector.needsUrl {
-                    LabeledContent {
-                        TextField("Address", text: $url, prompt: Text("https://"))
-                            .labelsHidden()
-                            .autocorrectionDisabled()
-                    } label: {
-                        HelpLabel(
-                            title: "Address",
-                            help: "Chatkeep hides part of the address it found, because it may hold a secret: \(connector.url ?? ""). Type the full address yourself, as it is in Claude."
-                        )
-                    }
-                } else {
-                    DetailRow(label: "Address", value: connector.url ?? "", monospaced: true)
-                }
-                Picker(selection: $transport) {
-                    Text("Automatic").tag(ConnectorTransport?.none)
-                    Text("HTTP").tag(ConnectorTransport?.some(.http))
-                    Text("SSE").tag(ConnectorTransport?.some(.sse))
-                } label: {
-                    HelpLabel(title: "Connection", help: "How Claude Code talks to the server. Automatic uses SSE for an address that ends in /sse, and HTTP for every other.")
-                }
-                .pickerStyle(.segmented)
-            }
-        } extra: { response in
-            if let report = response.data {
-                AffectedAccounts(accounts: report.affectedAccounts, nextStep: report.nextStep, program: report.claudeCommand)
-            }
-        }
-    }
-}
-
-/// `claude connectors remove-local`: take a server out of Claude Code again. A row can hold
-/// several servers with one address; the one to remove is chosen and passed by its name.
-struct RemoveLocalConnectorSheet: View {
-    let connector: Connector
-    @State private var name: String
-    @State private var flow = WriteFlow<ConnectorReport>()
-
-    init(connector: Connector) {
-        self.connector = connector
-        _name = State(initialValue: connector.removableServers.first?.name ?? "")
-    }
-
-    private var servers: [Connector.Local] { connector.removableServers }
-
-    var body: some View {
-        WriteSheet(
-            title: "Remove \(connector.name) from Claude Code?",
-            summary: "",
-            applyLabel: "Remove",
-            command: name.isEmpty ? nil : CLI.removeLocalConnector(name),
-            flow: flow,
-            previewAutomatically: true,
-            help: "It goes out of Claude Code on this Mac. The accounts that have it in Claude keep it.",
-            applyingText: "Removing it from Claude Code…",
-            destructive: true
-        ) {
-            if servers.count > 1 {
-                Section {
-                    Picker(selection: $name) {
-                        ForEach(servers, id: \.name) { server in
-                            Text(server.name).tag(server.name)
-                        }
-                    } label: {
-                        HelpLabel(title: "Server", help: "Claude Code has several servers with this address. Choose the one to remove; the others stay.")
-                    }
-                    .pickerStyle(.radioGroup)
-                }
-            }
-        } extra: { response in
-            if let report = response.data {
-                AffectedAccounts(accounts: report.affectedAccounts, program: report.claudeCommand)
-            }
-        }
     }
 }
 

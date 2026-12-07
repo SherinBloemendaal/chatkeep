@@ -1,0 +1,65 @@
+{
+  "ok": true,
+  "command": "claude gateway sign-in",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "title": "Gateway sign-in",
+        "warnings": [],
+        "skipped": [],
+        "applied": [
+          "sign in to Linear at https://mcp.linear.app registering Chatkeep there"
+        ],
+        "rewritten_keys": [],
+        "connector": {
+          "key": "linear",
+          "name": "Linear",
+          "url": "https://mcp.linear.app/mcp",
+          "url_shown": "https://mcp.linear.app/mcp",
+          "url_masked": false,
+          "prefix": "linear",
+          "auth": "oauth",
+          "state": "ready",
+          "enabled": true,
+          "listed": true,
+          "added_at": "2026-12-01T09:00:00Z",
+          "tools_total": 1,
+          "tools_enabled": 1,
+          "tools_read_at": "2026-12-07T09:40:02Z",
+          "tools": [
+            {
+              "name": "list_issues",
+              "exposed_name": "linear__list_issues",
+              "title": null,
+              "description": "List issues",
+              "enabled": true
+            }
+          ],
+          "last_error": null,
+          "sign_in": {
+            "issuer": "https://mcp.linear.app",
+            "client_id": "x1Yz",
+            "scopes": [
+              "read",
+              "write"
+            ],
+            "resource": "https://mcp.linear.app/mcp",
+            "token_endpoint": "https://mcp.linear.app/token"
+          },
+          "also_in_claude": []
+        },
+        "authorization": {
+          "issuer": "https://mcp.linear.app",
+          "scopes": [
+            "read",
+            "write"
+          ],
+          "reused_registration": false,
+          "renewable": true
+        }
+      }
+    }
+  ]
+}

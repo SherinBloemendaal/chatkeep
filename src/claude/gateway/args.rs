@@ -1,0 +1,238 @@
+//! The command line of `chatkeep claude gateway`.
+
+use clap::{Args, Subcommand, ValueEnum, ValueHint};
+
+use super::store::Auth;
+use crate::cli::WriteFlags;
+
+#[derive(Args, Debug, Clone)]
+pub struct GatewayArgs {
+    #[command(subcommand)]
+    pub action: Option<GatewayAction>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum GatewayAction {
+    /// Show the gateway's connectors, their sign-ins and tools, and whether the Claude app
+    /// starts the gateway. Alias: list.
+    #[command(alias = "list")]
+    Ls,
+    /// Add a connector by its address. chatkeep asks the server once whether it needs a
+    /// sign-in.
+    Add(AddArgs),
+    /// Give a connector another name. Its key stays.
+    Rename(RenameArgs),
+    /// Remove a connector and its sign-in.
+    Remove(KeyArgs),
+    /// Hand a connector's tools to Claude again.
+    On(KeyArgs),
+    /// Stop handing a connector's tools to Claude. Its sign-in is kept.
+    Off(KeyArgs),
+    /// Show a connector's tools, or switch some of them on or off.
+    Tools(ToolsArgs),
+    /// Sign in to a connector in the browser. Waits until the sign-in is done.
+    SignIn(SignInArgs),
+    /// Keep a key for a connector. The key is read from stdin, never from the command line.
+    SetKey(KeyArgs),
+    /// Remove the sign-in or key of a connector. The connector stays.
+    SignOut(KeyArgs),
+    /// Ask the connectors for their tools now.
+    Refresh(RefreshArgs),
+    /// Make the Claude app start the gateway: add Chatkeep to its settings.
+    Install(WriteFlags),
+    /// Take Chatkeep out of the Claude app's settings.
+    Uninstall(WriteFlags),
+    /// The MCP server the Claude app starts, over stdin and stdout. Not for typing.
+    Serve,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthArg {
+    Oauth,
+    Key,
+    None,
+}
+
+impl AuthArg {
+    pub fn auth(self) -> Auth {
+        match self {
+            Self::Oauth => Auth::Oauth,
+            Self::Key => Auth::Key,
+            Self::None => Auth::None,
+        }
+    }
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AddArgs {
+    #[command(flatten)]
+    pub flags: WriteFlags,
+    /// The name Claude shows its tools under.
+    #[arg(long, value_name = "NAME", value_hint = ValueHint::Other)]
+    pub name: String,
+    /// Its address: https, or http on this computer only.
+    #[arg(long, value_name = "URL", value_hint = ValueHint::Url)]
+    pub url: String,
+    /// How it signs in. Default: chatkeep asks the server.
+    #[arg(long, value_enum, value_name = "KIND", value_hint = ValueHint::Other)]
+    pub auth: Option<AuthArg>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct KeyArgs {
+    #[command(flatten)]
+    pub flags: WriteFlags,
+    /// The connector: its key, or its name.
+    #[arg(value_name = "KEY", value_hint = ValueHint::Other)]
+    pub key: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct RenameArgs {
+    #[command(flatten)]
+    pub flags: WriteFlags,
+    /// The connector: its key, or its name.
+    #[arg(value_name = "KEY", value_hint = ValueHint::Other)]
+    pub key: String,
+    /// The new name.
+    #[arg(long, value_name = "NAME", value_hint = ValueHint::Other)]
+    pub name: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ToolsArgs {
+    #[command(flatten)]
+    pub flags: WriteFlags,
+    /// The connector: its key, or its name.
+    #[arg(value_name = "KEY", value_hint = ValueHint::Other)]
+    pub key: String,
+    /// Switch these tools on, by their name on the server.
+    #[arg(long, value_name = "TOOL", num_args = 1.., value_hint = ValueHint::Other)]
+    pub on: Vec<String>,
+    /// Switch these tools off.
+    #[arg(long, value_name = "TOOL", num_args = 1.., value_hint = ValueHint::Other)]
+    pub off: Vec<String>,
+    /// Switch exactly these tools on and every other one off.
+    #[arg(long, value_name = "TOOL", num_args = 0.., conflicts_with_all = ["on", "off", "all"])]
+    pub only: Option<Vec<String>>,
+    /// Switch every tool on.
+    #[arg(long, conflicts_with_all = ["on", "off"])]
+    pub all: bool,
+}
+
+impl ToolsArgs {
+    pub fn changes(&self) -> bool {
+        !self.on.is_empty() || !self.off.is_empty() || self.only.is_some() || self.all
+    }
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SignInArgs {
+    #[command(flatten)]
+    pub flags: WriteFlags,
+    /// The connector: its key, or its name.
+    #[arg(value_name = "KEY", value_hint = ValueHint::Other)]
+    pub key: String,
+    /// How long to wait for the sign-in in the browser, in seconds. Default: 420.
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=3600))]
+    pub wait: Option<u64>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct RefreshArgs {
+    /// Only this connector. Default: every connector that can be used.
+    #[arg(value_name = "KEY", value_hint = ValueHint::Other)]
+    pub key: Option<String>,
+}
+
+impl GatewayAction {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Ls => "ls",
+            Self::Add(_) => "add",
+            Self::Rename(_) => "rename",
+            Self::Remove(_) => "remove",
+            Self::On(_) => "on",
+            Self::Off(_) => "off",
+            Self::Tools(_) => "tools",
+            Self::SignIn(_) => "sign-in",
+            Self::SetKey(_) => "set-key",
+            Self::SignOut(_) => "sign-out",
+            Self::Refresh(_) => "refresh",
+            Self::Install(_) => "install",
+            Self::Uninstall(_) => "uninstall",
+            Self::Serve => "serve",
+        }
+    }
+
+    fn write_flags(&self) -> Option<&WriteFlags> {
+        match self {
+            Self::Add(args) => Some(&args.flags),
+            Self::Rename(args) => Some(&args.flags),
+            Self::Remove(args) | Self::On(args) | Self::Off(args) => Some(&args.flags),
+            Self::SetKey(args) | Self::SignOut(args) => Some(&args.flags),
+            Self::Tools(args) if args.changes() => Some(&args.flags),
+            Self::SignIn(args) => Some(&args.flags),
+            Self::Install(flags) | Self::Uninstall(flags) => Some(flags),
+            Self::Ls | Self::Tools(_) | Self::Refresh(_) | Self::Serve => None,
+        }
+    }
+
+    /// Dry run and yes, as the write actions take them.
+    pub fn flags(&self) -> (bool, bool) {
+        self.write_flags()
+            .map_or((false, false), |flags| (flags.dry_run, flags.yes))
+    }
+
+    /// Whether it changes something and so takes `-n` or `-y`. `refresh` only renews the
+    /// lists the server gave, like an index, and takes neither.
+    pub fn is_write(&self) -> bool {
+        self.write_flags().is_some()
+    }
+
+    /// The action as history keeps it. An address is never kept: it may hold a secret.
+    pub fn history(&self) -> Vec<String> {
+        let mut words = vec![self.word().to_string()];
+        match self {
+            Self::Add(args) => words.extend(["--name".to_string(), args.name.clone()]),
+            Self::Rename(args) => {
+                words.extend([args.key.clone(), "--name".to_string(), args.name.clone()])
+            }
+            Self::Remove(args)
+            | Self::On(args)
+            | Self::Off(args)
+            | Self::SetKey(args)
+            | Self::SignOut(args) => words.push(args.key.clone()),
+            Self::SignIn(args) => words.push(args.key.clone()),
+            Self::Tools(args) => {
+                words.push(args.key.clone());
+                words.extend(
+                    args.on
+                        .iter()
+                        .flat_map(|tool| ["--on".to_string(), tool.clone()]),
+                );
+                words.extend(
+                    args.off
+                        .iter()
+                        .flat_map(|tool| ["--off".to_string(), tool.clone()]),
+                );
+                if let Some(only) = &args.only {
+                    words.push("--only".to_string());
+                    words.extend(only.iter().cloned());
+                }
+                if args.all {
+                    words.push("--all".to_string());
+                }
+            }
+            Self::Refresh(args) => words.extend(args.key.clone()),
+            Self::Ls | Self::Install(_) | Self::Uninstall(_) | Self::Serve => {}
+        }
+        words
+    }
+}
+
+impl GatewayArgs {
+    pub fn action(&self) -> GatewayAction {
+        self.action.clone().unwrap_or(GatewayAction::Ls)
+    }
+}

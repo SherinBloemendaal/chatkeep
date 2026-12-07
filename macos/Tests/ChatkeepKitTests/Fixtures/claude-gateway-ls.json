@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "command": "claude gateway ls",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "store_path": "/Users/me/.chatkeep/gateway/connectors.json",
+        "keychain": true,
+        "app": {
+          "config_path": "/Users/me/Library/Application Support/Claude/claude_desktop_config.json",
+          "installed": true,
+          "points_here": true,
+          "command": "/Users/me/.chatkeep/bin/chatkeep",
+          "binary": "/Users/me/.chatkeep/bin/chatkeep",
+          "args": ["claude", "gateway", "serve"]
+        },
+        "connectors": [
+          {
+            "key": "linear",
+            "name": "Linear",
+            "url": "https://mcp.linear.app/mcp",
+            "url_shown": "https://mcp.linear.app/mcp",
+            "url_masked": false,
+            "prefix": "linear",
+            "auth": "oauth",
+            "state": "ready",
+            "enabled": true,
+            "listed": true,
+            "added_at": "2026-12-07T09:12:00Z",
+            "tools_total": 2,
+            "tools_enabled": 1,
+            "tools_read_at": "2026-12-07T09:40:02Z",
+            "tools": [
+              { "name": "list_issues", "exposed_name": "linear__list_issues", "title": null, "description": "List issues", "enabled": true },
+              { "name": "delete_issue", "exposed_name": "linear__delete_issue", "title": null, "description": "Delete an issue", "enabled": false }
+            ],
+            "last_error": null,
+            "sign_in": {
+              "issuer": "https://mcp.linear.app",
+              "client_id": "x1Yz",
+              "scopes": ["read", "write"],
+              "resource": "https://mcp.linear.app/mcp",
+              "token_endpoint": "https://mcp.linear.app/token",
+              "renewable": true
+            },
+            "also_in_claude": [{ "member": "aaaaaaaa-.../org-a", "label": "Work", "name": "Linear" }]
+          }
+        ]
+      }
+    }
+  ]
+}

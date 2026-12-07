@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "command": "claude gateway refresh",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "connectors": [
+          {
+            "key": "cloudflare_api",
+            "name": "Cloudflare API",
+            "ok": true,
+            "tools_total": 14,
+            "error": null,
+            "reason": null
+          },
+          {
+            "key": "docs",
+            "name": "Docs",
+            "ok": true,
+            "tools_total": 2,
+            "error": null,
+            "reason": null
+          },
+          {
+            "key": "sentry",
+            "name": "Sentry",
+            "ok": false,
+            "tools_total": null,
+            "error": "Sentry does not answer.",
+            "reason": "unreachable"
+          }
+        ]
+      }
+    }
+  ]
+}

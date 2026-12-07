@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use crate::claude;
 use crate::claude::connectors::args::{ConnectorsArgs, PluginsArgs};
+use crate::claude::gateway::args::{GatewayAction, GatewayArgs};
 use crate::config;
 use crate::cursor::install::{self, DEFAULT};
 use crate::cursor::process::NativeProcesses;
@@ -131,6 +132,9 @@ pub enum ClaudeCommand {
     Cache(ClaudeCacheArgs),
     /// The connectors of every desktop app account, and the servers local on this machine.
     Connectors(ConnectorsArgs),
+    /// chatkeep as one MCP server for the desktop app: it signs in to your connectors itself
+    /// and hands their tools to every account.
+    Gateway(GatewayArgs),
     /// The plugins of every desktop app account, and the ones installed on this machine.
     Plugins(PluginsArgs),
     /// Keep the chats, scheduled tasks and environments of several desktop app accounts the
@@ -820,6 +824,15 @@ impl Tools {
         &self.home
     }
 
+    /// A runtime for the gateway: the one Claude Code or the desktop app gives, or one on
+    /// chatkeep's home alone. The gateway needs nothing else.
+    pub fn gateway_runtime(&self) -> Result<claude::Runtime> {
+        match self.claude.clone().or_else(|| self.desktop_only.clone()) {
+            Some(rt) => Ok(rt),
+            None => claude::Runtime::system(self.home.clone()),
+        }
+    }
+
     /// The same tools, running stored commands the way the queue does.
     pub fn in_mode(&self, mode: Mode) -> Self {
         let mut tools = self.clone();
@@ -949,6 +962,18 @@ pub fn dispatch_with(cli: Cli, tools: &Tools) -> Result<()> {
     if matches!(command, Command::Update) {
         return crate::update::run_update();
     }
+    // The Claude app waits for the gateway to answer: nothing may come before it, not even
+    // the update check, and it is no command to keep in the history.
+    if let Command::Claude(ClaudeArgs {
+        command:
+            ClaudeCommand::Gateway(GatewayArgs {
+                action: Some(GatewayAction::Serve),
+            }),
+    }) = &command
+    {
+        crate::claude::gateway::cmd::run_serve(&tools.gateway_runtime()?);
+        return Ok(());
+    }
     crate::update::notify_if_outdated();
     if matches!(command, Command::Github) {
         return crate::update::open_github();
@@ -1040,7 +1065,9 @@ pub fn route(tools: &Tools, command: Command) -> Result<Route> {
             let reads_the_app = matches!(
                 &command,
                 Command::Claude(ClaudeArgs {
-                    command: ClaudeCommand::Connectors(_) | ClaudeCommand::Plugins(_)
+                    command: ClaudeCommand::Connectors(_)
+                        | ClaudeCommand::Plugins(_)
+                        | ClaudeCommand::Gateway(_)
                 })
             );
             let desktop = tools
@@ -2395,6 +2422,10 @@ pub fn common_of(command: &Command) -> CommonArgs {
                 let (dry_run, yes) = args.action().flags();
                 flags_only(dry_run, yes)
             }
+            ClaudeCommand::Gateway(args) => {
+                let (dry_run, yes) = args.action().flags();
+                flags_only(dry_run, yes)
+            }
             ClaudeCommand::Sync(args) => match &args.action {
                 None => flags_only(args.flags.dry_run, args.flags.yes),
                 Some(SyncAction::Set(args) | SyncAction::Add(args)) => {
@@ -2626,6 +2657,7 @@ pub fn command_name(command: &Command) -> &'static str {
             ClaudeCommand::Cache(_) => "claude cache",
             ClaudeCommand::Connectors(_) => "claude connectors",
             ClaudeCommand::Plugins(_) => "claude plugins",
+            ClaudeCommand::Gateway(_) => "claude gateway",
             ClaudeCommand::Sync(_) => "claude sync",
         },
         Command::RefreshIndex => index::REFRESH_COMMAND,
@@ -2696,6 +2728,7 @@ pub fn command_args(command: &Command) -> Vec<String> {
             }],
             ClaudeCommand::Connectors(args) => args.action().history(),
             ClaudeCommand::Plugins(args) => args.action().history(),
+            ClaudeCommand::Gateway(args) => args.action().history(),
             ClaudeCommand::Sync(args) => match &args.action {
                 None => vec![args.profile.clone().unwrap_or_default()],
                 Some(SyncAction::Profiles) => vec!["profiles".into()],

@@ -3,12 +3,16 @@ import Foundation
 /// One run of the tool: its arguments (without `--json`) and the type its results decode to.
 public struct Command<Payload: ResultPayload>: Sendable, Hashable {
     public let arguments: [String]
-    /// Whether the run changes data. Such a run is never stopped halfway.
+    /// Whether the run changes data.
     public let changesData: Bool
+    /// Whether cancelling the task that awaits it stops the tool. A run that changes data is
+    /// never stopped halfway, unless the tool leaves everything as it was when it is stopped.
+    public let stoppable: Bool
 
-    init(_ arguments: Arguments, changesData: Bool) {
+    init(_ arguments: Arguments, changesData: Bool, stoppable: Bool? = nil) {
         self.arguments = arguments.argv
         self.changesData = changesData
+        self.stoppable = stoppable ?? !changesData
     }
 
     /// The full argument list: `--json` first, so it stands before any `--`.
@@ -31,11 +35,13 @@ public enum Confirmation: Sendable, Hashable {
 /// A command that changes data. It runs twice: first as a preview, then for real.
 public struct WriteCommand<Payload: ResultPayload>: Sendable, Hashable {
     let arguments: Arguments
+    /// The real run may be stopped: the tool then leaves everything as it was.
+    var stoppable = false
 
     public func command(_ confirmation: Confirmation) -> Command<Payload> {
         var arguments = arguments
         arguments.options.insert(confirmation.flag, at: 0)
-        return Command(arguments, changesData: confirmation == .apply)
+        return Command(arguments, changesData: confirmation == .apply, stoppable: stoppable ? true : nil)
     }
 }
 

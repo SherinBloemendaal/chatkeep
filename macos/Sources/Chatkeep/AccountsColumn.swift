@@ -49,11 +49,7 @@ struct AccountStrip: View {
     var help: (AccountEntry) -> String? = { _ in nil }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(title)
-                .fontWeight(.semibold)
-                .lineLimit(1)
-                .frame(maxWidth: 220, alignment: .leading)
+        TableStrip(title: title) {
             let shown = entries.filter { $0.mark != nil }
             if shown.isEmpty {
                 Text(noAccounts).foregroundStyle(.secondary)
@@ -66,12 +62,7 @@ struct AccountStrip: View {
                     }
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { Divider() }
     }
 
     @ViewBuilder
@@ -95,5 +86,27 @@ struct AccountStrip: View {
         case .other(let raw): "\(entry.name): \(raw)"
         case nil: ""
         }
+    }
+}
+
+/// The bar at the bottom of a table's section, for its selected row: the row's name, then what
+/// is said about it.
+struct TableStrip<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(title)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .frame(maxWidth: 220, alignment: .leading)
+            content()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Divider() }
     }
 }

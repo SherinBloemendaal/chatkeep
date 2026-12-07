@@ -120,8 +120,15 @@ public enum TodoAccountState: Hashable, Sendable {
 
 /// The notice at the top of To Do in Claude.
 public enum TodoBanner {
-    public static let usual = "Chatkeep cannot add a connector or plugin to an account. Each step opens the right page; in the browser the name and address of a connector are filled in, so you only click Connect."
+    public static let usual = "Connectors of Anthropic and plugins belong to an account. Adding and connecting your own services is done on Connectors, once for every account."
     public static let quit = "The Claude app is quit. Open in Claude starts it; switch to the account named on the card before you click Connect."
+
+    /// `1 step is left for you in Claude`; over more than one account it says how many:
+    /// `3 steps are left for you in Claude, in 2 accounts`.
+    public static func title(steps: Int, accounts: Int) -> String {
+        let title = steps == 1 ? "1 step is left for you in Claude" : "\(steps) steps are left for you in Claude"
+        return accounts > 1 ? "\(title), in \(accounts) accounts" : title
+    }
 
     /// Whether the notice says the Claude app is quit.
     public static func showsQuit(app: AccountList.App?) -> Bool {

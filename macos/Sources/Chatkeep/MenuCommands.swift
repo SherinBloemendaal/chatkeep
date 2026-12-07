@@ -276,7 +276,12 @@ struct MenuCommands: Commands {
         case .stats: app.stats.load(fresh: fresh)
         case .accounts: app.accounts.loadAll()
         case .chats, .tasks, .environments: app.syncItems.reload(with: app.accounts)
-        case .connectors, .plugins: app.connectors.loadAll()
+        case .connectors:
+            app.connectors.loadAll()
+            app.connectors.refreshGateway()
+            // The notice to open the Claude app again goes once the app was quit.
+            app.accounts.loadList()
+        case .plugins: app.connectors.loadAll()
         case .todo:
             app.connectors.loadAll()
             // What the Claude app has open sets the state of each card.

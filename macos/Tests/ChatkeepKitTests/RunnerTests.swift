@@ -129,6 +129,91 @@ struct RunnerTests {
         #expect(response.data?.applied == ["remove de1cd8d8 ls"])
     }
 
+    @Test func inputGoesOnStdinAndNotInTheArguments() async throws {
+        // Echo what came on stdin, and the arguments, back as the version.
+        let tool = try FakeTool(#"""
+        given=$(cat)
+        printf '{"ok":true,"command":"version","dry_run":false,"results":[{"tool":null,"data":{"version":"%s|%s"}}]}\n' "$given" "$*"
+        """#)
+        defer { tool.remove() }
+        let command = CLI.setGatewayKey("tracker").command(.apply)
+        let echo = Command<VersionInfo>(Arguments(words: command.arguments), changesData: true)
+
+        let response = try await tool.runner.run(echo, input: Data("sk-test-123".utf8))
+
+        #expect(response.data?.version == "sk-test-123|\(echo.argv.joined(separator: " "))")
+        #expect(!echo.argv.contains { $0.contains("sk-test") })
+    }
+
+    @Test func withoutInputStdinIsEmpty() async throws {
+        let tool = try FakeTool(#"""
+        given=$(cat)
+        printf '{"ok":true,"command":"version","dry_run":false,"results":[{"tool":null,"data":{"version":"[%s]"}}]}\n' "$given"
+        """#)
+        defer { tool.remove() }
+
+        let response = try await tool.runner.run(CLI.version())
+
+        #expect(response.data?.version == "[]")
+    }
+
+    @Test func aSignInStopsWhenItIsCancelled() async throws {
+        let tool = try FakeTool("sleep 30 &\nwait")
+        defer { tool.remove() }
+        let runner = tool.runner
+
+        let started = ContinuousClock.now
+        let task = Task { try await runner.run(CLI.signInGateway("linear").command(.apply)) }
+        try await Task.sleep(for: .milliseconds(300))
+        task.cancel()
+        let result = await task.result
+
+        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(throws: ChatkeepError.cancelled) { try result.get() }
+    }
+
+    @MainActor
+    @Test func aGatewayRunEndsDoneOrFailed() async throws {
+        let ok = try FakeTool(printing: "claude-gateway-sign-in")
+        defer { ok.remove() }
+        let run = GatewayRun<GatewayReport>()
+        var seen: Response<GatewayReport>?
+        await run.run(CLI.signInGateway("linear"), with: ok.runner) { seen = $0 }.value
+        #expect(seen?.data?.authorization?.renewable == true)
+        guard case .done = run.stage else {
+            Issue.record("expected done")
+            return
+        }
+
+        let refused = try FakeTool(#"""
+        printf '{"ok":false,"command":"claude gateway sign-in","error":{"kind":"failed","message":"Linear refused the sign-in.","hint":null,"queue_args":null,"reason":"sign_in_refused"},"results":[]}\n'
+        exit 1
+        """#)
+        defer { refused.remove() }
+        var called = false
+        await run.run(CLI.signInGateway("linear"), with: refused.runner) { called = $0 == nil }.value
+        #expect(called)
+        #expect(run.refusal == .signInRefused)
+        let error = try #require(run.error)
+        #expect(GatewaySignInOutcome(error) == .refused)
+        run.reset()
+        #expect(run.error == nil && !run.isRunning)
+    }
+
+    @MainActor
+    @Test func aStoppedGatewayRunSaysNothing() async throws {
+        let tool = try FakeTool("sleep 30 &\nwait")
+        defer { tool.remove() }
+        let run = GatewayRun<GatewayReport>()
+        var called = false
+        let task = run.run(CLI.signInGateway("linear"), with: tool.runner) { _ in called = true }
+        #expect(run.isRunning)
+        try await Task.sleep(for: .milliseconds(300))
+        run.stop()
+        await task.value
+        #expect(!called && !run.isRunning && run.error == nil)
+    }
+
     @Test func aMissingToolIsReported() {
         #expect(throws: ChatkeepError.self) {
             try ChatkeepRunner(cli: ChatkeepCLI(resourceDirectory: nil, searchPath: ""))

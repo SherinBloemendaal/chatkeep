@@ -31,6 +31,7 @@ Repo: [github.com/SherinBloemendaal/chatkeep](https://github.com/SherinBloemenda
 - **Scheduled tasks follow you.** A scheduled task of the Claude desktop app shows up under every account of a sync profile, so it keeps running whichever account you are signed in with.
 - **Environments follow you.** A saved environment of the Code tab of the Claude desktop app (a folder with its model, effort and worktree settings) shows up under every account of a sync profile. When two accounts changed the same one, you choose.
 - **Connectors and plugins, once for every account.** `chatkeep claude connectors` shows which account has which connector and plugin and what is missing where; `make-local` adds one to Claude Code so every account on this Mac has it.
+- **One gateway for your own connectors.** `chatkeep claude gateway` makes chatkeep the one server the Claude app starts: you add a service once, chatkeep signs in to it, and every account has its tools in Chat, Cowork and Code.
 - **Accounts stay in step.** `chatkeep claude sync auto on` keeps the chat lists, scheduled tasks and environments of your Claude desktop accounts the same in the background: new chats, new titles, task changes and environment changes show up under every account of a sync profile.
 - **Queue for later.** Blocked commands go into a queue that runs once the tool is closed.
 - **Every installation.** Sees each Cursor profile, including windows started with `--user-data-dir`, and every account of the Claude desktop app.
@@ -184,6 +185,11 @@ Without `--tool`, a command that names a project runs for every tool that has it
 | `chatkeep claude connectors make-local [NAME]`   | Add a connector to Claude Code, for every account at once.             |
 | `chatkeep claude connectors remove-local [NAME]` | Take such a local server out of Claude Code again.                     |
 | `chatkeep claude connectors todo`                | What to add or remove in Claude itself, per account, with the page.    |
+| `chatkeep claude gateway [ls]`                   | Your own connectors behind chatkeep, and whether the app starts it.    |
+| `chatkeep claude gateway add`                    | Add a service by name and address, once for every account.             |
+| `chatkeep claude gateway sign-in KEY`            | Sign chatkeep in to it, in the browser.                                |
+| `chatkeep claude gateway tools KEY`              | Choose which of its tools go to Claude.                                |
+| `chatkeep claude gateway install`                | Put chatkeep in the Claude app as its one server.                      |
 | `chatkeep claude plugins [ls]`                   | The plugins of every account, and the ones installed on this Mac.      |
 | `chatkeep claude plugins make-local [NAME]`      | Install an account's plugin in Claude Code, for every account.         |
 | `chatkeep claude plugins remove-local [NAME]`    | Uninstall such a plugin again.                                         |
@@ -483,9 +489,25 @@ The overview shows what the desktop app saved on this machine: the connectors in
 
 `make-local` adds a connector as a server of Claude Code for your user (`http`, or `sse` for an address that ends in `/sse`; `--transport` decides otherwise), so it is ready under every account and you sign in once, with `/mcp` in Claude Code. Before it asks, it names the `claude` program it will run. A plugin is installed from its marketplace, or from the copy the desktop app keeps when it was uploaded (`--from upstream|cached` chooses). Before it writes, chatkeep lists the accounts it reaches and asks: a local server is used under every account on this machine, also accounts of another organization, whose rules may not allow it. An account that keeps its own connector for the same server gets it twice: Claude Code in a terminal then uses the local one only, the Code tab of the desktop app may list its tools twice. `todo` names those accounts.
 
-chatkeep changes Claude Code's settings only through Claude Code's own command (`claude mcp add`, `claude mcp remove`, `claude plugin install`, `claude plugin uninstall`), because Claude Code rewrites `.claude.json` while it runs, and checks afterwards that the change is really there. It finds `claude` on your `PATH` (full folders only, and only a file that can run), or the copy the desktop app keeps when that sits where the app puts it and is yours alone to write; `CHATKEEP_CLAUDE_BIN` names another one. It never reads, copies or writes a token, a cookie or a Keychain entry, and never writes managed or policy settings.
+chatkeep changes Claude Code's settings only through Claude Code's own command (`claude mcp add`, `claude mcp remove`, `claude plugin install`, `claude plugin uninstall`), because Claude Code rewrites `.claude.json` while it runs, and checks afterwards that the change is really there. It finds `claude` on your `PATH` (full folders only, and only a file that can run), or the copy the desktop app keeps when that sits where the app puts it and is yours alone to write; `CHATKEEP_CLAUDE_BIN` names another one. It never reads, copies or writes a token, a cookie or a Keychain entry of Claude, and never writes managed or policy settings.
 
 Of an address chatkeep shows only what is certainly no secret: the name of the site, common words in front of it such as `api` or `staff-mcp`, and a few plain words such as `mcp`, `api` or `v1` behind it. Every other part shows as `...`. Such an address is never copied or put in a link, and is only made local when you type it yourself with `--url`; what you type has to be the address the connector really has, and is never repeated in the output, an error or the history; when Claude Code refuses it, its answer is not shown either. A plugin is only copied from the app's own cache, never through a link to somewhere else.
+
+#### The gateway: your own connectors, once
+
+A server in the desktop app's own settings belongs to this Mac, not to an account. `chatkeep claude gateway` uses that: chatkeep becomes that one server, and hands on the tools of the services behind it.
+
+```bash
+chatkeep claude gateway add --name Plane --url https://mcp.plane.so/http/mcp
+chatkeep claude gateway sign-in plane   # opens the sign-in page of the service in your browser
+chatkeep claude gateway tools plane --off delete_issue
+chatkeep claude gateway install         # once: adds "Chatkeep" to the Claude app's settings
+chatkeep claude gateway                 # what is there, signed in or not, and its tools
+```
+
+Quit the Claude app and open it again after `install`. From then on every account has the tools, in Chat, Cowork and Code, named `<connector>__<tool>`. A service that has no sign-in page takes a key instead: `chatkeep claude gateway set-key KEY` reads it from its input, never from the command line. `on`, `off`, `rename`, `remove`, `sign-out`, `refresh` and `uninstall` do what they say. It works in the Claude app on this Mac only; claude.ai in a browser and Claude on a phone do not see it, and a connector of Anthropic itself (it has no address) stays per account.
+
+The sign-ins chatkeep gets this way, and the keys you give it, are the only secrets chatkeep ever keeps. They are in your macOS login Keychain under the service `chatkeep-gateway`, never in a file, a log or an error, and chatkeep still never touches the Claude app's own tokens. chatkeep is not signed with a developer certificate, so it makes and reads these items through the system's `/usr/bin/security`; otherwise macOS would ask for your Keychain password again after every update. That means what runs as you on this Mac can read them the same way, as with other command line tools that keep their sign-in in the Keychain. The gateway signs in on macOS only.
 
 What lives in an account, chatkeep cannot change. `chatkeep claude connectors todo` and `chatkeep claude plugins todo` list it per account: what to add or remove, the name and address to paste, where to click, and the page to open on claude.ai or in the desktop app. Those pages show the account that is signed in, so sign in with the account first.
 
