@@ -2587,7 +2587,7 @@ writes nothing and makes no address.
         "address": {
           "port": 47600,
           "made_at": "2026-12-07T10:00:00Z",
-          "url": "http://127.0.0.1:47600/mcp/3q2-7wFh0dZxVb9kL1sYcN4uE6tJ8aRmPoQiW5zXyA0"
+          "url": "http://127.0.0.1:47600/mcp/0000000000000000000000000000000000000000000"
         },
         "service": {
           "label": "dev.chatkeep.gateway",
@@ -2598,7 +2598,7 @@ writes nothing and makes no address.
           "version": "1.8.0",
           "this_version": "1.8.0"
         },
-        "claude_code_command": "claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/3q2-7wFh0dZxVb9kL1sYcN4uE6tJ8aRmPoQiW5zXyA0"
+        "claude_code_command": "claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/0000000000000000000000000000000000000000000"
       }
     }
   ]
