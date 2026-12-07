@@ -14,11 +14,7 @@
           "points_here": true,
           "command": "/Users/me/.chatkeep/bin/chatkeep",
           "binary": "/Users/me/.chatkeep/bin/chatkeep",
-          "args": [
-            "claude",
-            "gateway",
-            "serve"
-          ]
+          "args": ["claude", "gateway", "serve"]
         },
         "connectors": [
           {
@@ -140,9 +136,7 @@
             "sign_in": {
               "issuer": "https://auth.cloudflare.example",
               "client_id": "cf1",
-              "scopes": [
-                "read"
-              ],
+              "scopes": ["read"],
               "resource": null,
               "token_endpoint": "https://auth.cloudflare.example/token"
             },

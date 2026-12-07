@@ -91,6 +91,32 @@ fn unguarded_sample(leaf: &[&str]) -> Option<Vec<String>> {
             &["claude", "connectors", "remove-local", "plane"]
         }
         ["claude", "connectors", "todo"] => &["claude", "connectors", "todo"],
+        ["claude", "gateway", "ls"] => &["claude", "gateway", "ls"],
+        ["claude", "gateway", "add"] => &[
+            "claude",
+            "gateway",
+            "add",
+            "--name",
+            "Plane",
+            "--url",
+            "http://127.0.0.1:9/mcp",
+            "--auth",
+            "none",
+        ],
+        ["claude", "gateway", "rename"] => {
+            &["claude", "gateway", "rename", "plane", "--name", "Plan"]
+        }
+        ["claude", "gateway", "remove"] => &["claude", "gateway", "remove", "plane"],
+        ["claude", "gateway", "on"] => &["claude", "gateway", "on", "plane"],
+        ["claude", "gateway", "off"] => &["claude", "gateway", "off", "plane"],
+        ["claude", "gateway", "tools"] => &["claude", "gateway", "tools", "plane"],
+        ["claude", "gateway", "sign-in"] => &["claude", "gateway", "sign-in", "plane"],
+        ["claude", "gateway", "set-key"] => &["claude", "gateway", "set-key", "plane"],
+        ["claude", "gateway", "sign-out"] => &["claude", "gateway", "sign-out", "plane"],
+        ["claude", "gateway", "refresh"] => &["claude", "gateway", "refresh"],
+        ["claude", "gateway", "install"] => &["claude", "gateway", "install"],
+        ["claude", "gateway", "uninstall"] => &["claude", "gateway", "uninstall"],
+        ["claude", "gateway", "serve"] => &["claude", "gateway", "serve"],
         ["claude", "plugins", "ls"] => &["claude", "plugins", "ls"],
         ["claude", "plugins", "make-local"] => &["claude", "plugins", "make-local", "spark"],
         ["claude", "plugins", "remove-local"] => &["claude", "plugins", "remove-local", "spark"],

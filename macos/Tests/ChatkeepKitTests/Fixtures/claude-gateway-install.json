@@ -1,1 +1,30 @@
-{"ok":true,"command":"claude gateway install","dry_run":false,"results":[{"tool":"claude","data":{"title":"Gateway install","warnings":[],"skipped":[],"applied":["add Chatkeep to the Claude app's settings, starting /Users/me/.chatkeep/bin/chatkeep","keep the old settings in /Users/me/.chatkeep/backups/claude-desktop-config/claude_desktop_config-20261207-105551.json"],"rewritten_keys":[],"app":{"config_path":"/Users/me/Library/Application Support/Claude/claude_desktop_config.json","installed":true,"points_here":true,"command":"/Users/me/.chatkeep/bin/chatkeep","binary":"/Users/me/.chatkeep/bin/chatkeep","args":["claude","gateway","serve"]},"backup_path":"/Users/me/.chatkeep/backups/claude-desktop-config/claude_desktop_config-20261207-105551.json","next_step":"Quit the Claude app and open it again: it reads its settings when it starts."}}]}
+{
+  "ok": true,
+  "command": "claude gateway install",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "title": "Gateway install",
+        "warnings": [],
+        "skipped": [],
+        "applied": [
+          "add Chatkeep to the Claude app's settings, starting /Users/me/.chatkeep/bin/chatkeep",
+          "keep the old settings in /Users/me/.chatkeep/backups/claude-desktop-config/claude_desktop_config-20261207-105551.json"
+        ],
+        "rewritten_keys": [],
+        "app": {
+          "config_path": "/Users/me/Library/Application Support/Claude/claude_desktop_config.json",
+          "installed": true,
+          "points_here": true,
+          "command": "/Users/me/.chatkeep/bin/chatkeep",
+          "binary": "/Users/me/.chatkeep/bin/chatkeep",
+          "args": ["claude", "gateway", "serve"]
+        },
+        "backup_path": "/Users/me/.chatkeep/backups/claude-desktop-config/claude_desktop_config-20261207-105551.json",
+        "next_step": "Quit the Claude app and open it again: it reads its settings when it starts."
+      }
+    }
+  ]
+}

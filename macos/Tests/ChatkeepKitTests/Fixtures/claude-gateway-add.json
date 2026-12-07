@@ -1,1 +1,42 @@
-{"ok":true,"command":"claude gateway add","dry_run":false,"results":[{"tool":"claude","data":{"title":"Gateway add","warnings":["Cloudflare API needs a sign-in: chatkeep claude gateway sign-in cloudflare_api"],"skipped":[],"applied":["add Cloudflare API as cloudflare_api (https://mcp.cloudflare.example/mcp?...)"],"rewritten_keys":[],"connector":{"key":"cloudflare_api","name":"Cloudflare API","url":"https://mcp.cloudflare.example/mcp?token=abc","url_shown":"https://mcp.cloudflare.example/mcp?...","url_masked":true,"prefix":"cloudflare_api","auth":"oauth","state":"signed_out","enabled":true,"listed":false,"added_at":"2026-12-07T09:55:42Z","tools_total":0,"tools_enabled":0,"tools_read_at":null,"tools":[],"last_error":null,"sign_in":null,"also_in_claude":[]},"next_step":"Sign in: chatkeep claude gateway sign-in cloudflare_api."}}]}
+{
+  "ok": true,
+  "command": "claude gateway add",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "title": "Gateway add",
+        "warnings": [
+          "Cloudflare API needs a sign-in: chatkeep claude gateway sign-in cloudflare_api"
+        ],
+        "skipped": [],
+        "applied": [
+          "add Cloudflare API as cloudflare_api (https://mcp.cloudflare.example/mcp?...)"
+        ],
+        "rewritten_keys": [],
+        "connector": {
+          "key": "cloudflare_api",
+          "name": "Cloudflare API",
+          "url": "https://mcp.cloudflare.example/mcp?token=abc",
+          "url_shown": "https://mcp.cloudflare.example/mcp?...",
+          "url_masked": true,
+          "prefix": "cloudflare_api",
+          "auth": "oauth",
+          "state": "signed_out",
+          "enabled": true,
+          "listed": false,
+          "added_at": "2026-12-07T09:55:42Z",
+          "tools_total": 0,
+          "tools_enabled": 0,
+          "tools_read_at": null,
+          "tools": [],
+          "last_error": null,
+          "sign_in": null,
+          "also_in_claude": []
+        },
+        "next_step": "Sign in: chatkeep claude gateway sign-in cloudflare_api."
+      }
+    }
+  ]
+}

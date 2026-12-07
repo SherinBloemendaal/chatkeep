@@ -41,10 +41,7 @@
           "sign_in": {
             "issuer": "https://mcp.linear.app",
             "client_id": "x1Yz",
-            "scopes": [
-              "read",
-              "write"
-            ],
+            "scopes": ["read", "write"],
             "resource": "https://mcp.linear.app/mcp",
             "token_endpoint": "https://mcp.linear.app/token"
           },
@@ -52,10 +49,7 @@
         },
         "authorization": {
           "issuer": "https://mcp.linear.app",
-          "scopes": [
-            "read",
-            "write"
-          ],
+          "scopes": ["read", "write"],
           "reused_registration": false,
           "renewable": true
         }

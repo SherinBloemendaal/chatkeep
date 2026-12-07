@@ -113,7 +113,7 @@ pub struct ToolsArgs {
     #[arg(long, value_name = "TOOL", num_args = 1.., value_hint = ValueHint::Other)]
     pub off: Vec<String>,
     /// Switch exactly these tools on and every other one off.
-    #[arg(long, value_name = "TOOL", num_args = 0.., conflicts_with_all = ["on", "off", "all"])]
+    #[arg(long, value_name = "TOOL", num_args = 0.., conflicts_with_all = ["on", "off", "all"], value_hint = ValueHint::Other)]
     pub only: Option<Vec<String>>,
     /// Switch every tool on.
     #[arg(long, conflicts_with_all = ["on", "off"])]
@@ -134,7 +134,7 @@ pub struct SignInArgs {
     #[arg(value_name = "KEY", value_hint = ValueHint::Other)]
     pub key: String,
     /// How long to wait for the sign-in in the browser, in seconds. Default: 420.
-    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=3600))]
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=3600), value_hint = ValueHint::Other)]
     pub wait: Option<u64>,
 }
 

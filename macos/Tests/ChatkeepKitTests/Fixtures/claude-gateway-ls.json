@@ -33,8 +33,20 @@
             "tools_enabled": 1,
             "tools_read_at": "2026-12-07T09:40:02Z",
             "tools": [
-              { "name": "list_issues", "exposed_name": "linear__list_issues", "title": null, "description": "List issues", "enabled": true },
-              { "name": "delete_issue", "exposed_name": "linear__delete_issue", "title": null, "description": "Delete an issue", "enabled": false }
+              {
+                "name": "list_issues",
+                "exposed_name": "linear__list_issues",
+                "title": null,
+                "description": "List issues",
+                "enabled": true
+              },
+              {
+                "name": "delete_issue",
+                "exposed_name": "linear__delete_issue",
+                "title": null,
+                "description": "Delete an issue",
+                "enabled": false
+              }
             ],
             "last_error": null,
             "sign_in": {
@@ -45,7 +57,13 @@
               "token_endpoint": "https://mcp.linear.app/token",
               "renewable": true
             },
-            "also_in_claude": [{ "member": "aaaaaaaa-.../org-a", "label": "Work", "name": "Linear" }]
+            "also_in_claude": [
+              {
+                "member": "aaaaaaaa-.../org-a",
+                "label": "Work",
+                "name": "Linear"
+              }
+            ]
           }
         ]
       }
