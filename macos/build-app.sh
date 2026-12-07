@@ -6,6 +6,9 @@
 #   VERSION=1.2.0   sets the version shown in Finder and About (default: the one in ../Cargo.toml,
 #                   so the app and the tool inside it never drift apart)
 #   UNIVERSAL=1     builds for Apple Silicon and Intel in one app (used for releases)
+#   SIGN_IDENTITY   the name of a Developer ID Application certificate in a keychain that is
+#                   searched: signs with it, with the hardened runtime and Apple's timestamp, as
+#                   notarization asks (default: "-", the ad-hoc signature)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -58,13 +61,29 @@ plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Inf
 plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
 
 # Sign what is nested before the app: signing the app seals everything inside it. Sparkle's
-# helpers go innermost first, as its documentation describes for signing it by hand.
+# helpers go innermost first, as its documentation describes for signing it by hand. Sparkle
+# ships ad-hoc signed and Apple notarizes only code of one team, so with a Developer ID every
+# piece is signed again with it.
+identity="${SIGN_IDENTITY:--}"
+sign_flags=(--force --sign "$identity")
+if [ "$identity" != "-" ]; then
+    sign_flags+=(--options runtime --timestamp)
+fi
+sign() { codesign "${sign_flags[@]}" "$@"; }
+
 sparkle="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
-codesign --force --sign - "$sparkle/XPCServices/Installer.xpc"
-codesign --force --sign - --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
-codesign --force --sign - "$sparkle/Autoupdate"
-codesign --force --sign - "$sparkle/Updater.app"
-codesign --force --sign - "$app/Contents/Frameworks/Sparkle.framework"
-codesign --force --sign - --identifier io.github.sherinbloemendaal.chatkeep.cli "$app/Contents/Resources/chatkeep"
-codesign --force --sign - "$app"
-echo "Built $app ($VERSION)"
+[ -d "$sparkle" ] || { echo "build-app: Sparkle.framework has no Versions/B; check the signing paths" >&2; exit 1; }
+sign "$sparkle/XPCServices/Installer.xpc"
+# The downloader keeps the entitlements Sparkle gave it.
+sign --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
+sign "$sparkle/Autoupdate"
+sign "$sparkle/Updater.app"
+sign "$app/Contents/Frameworks/Sparkle.framework"
+sign --identifier io.github.sherinbloemendaal.chatkeep.cli "$app/Contents/Resources/chatkeep"
+sign "$app"
+codesign --verify --deep --strict "$app"
+if [ "$identity" = "-" ]; then
+    echo "Built $app ($VERSION), ad-hoc signed"
+else
+    echo "Built $app ($VERSION), signed by $identity"
+fi

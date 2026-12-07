@@ -140,9 +140,99 @@ jobs:
         working-directory: macos
         run: swift test
 
+      # With all six APPLE_* secrets the app is signed with the Developer ID and notarized: the
+      # certificate (APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_TEAM_ID) and the team's
+      # App Store Connect API key that notarizes (APPLE_API_KEY is its key ID, APPLE_API_ISSUER
+      # the issuer ID, APPLE_API_KEY_P8 the contents of its .p8 file). With none it is ad-hoc
+      # signed, as every release before this was. With some, the release stops: a half-signed
+      # release would look right and still be refused by Gatekeeper.
+      - name: Prepare signing
+        id: signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || missing+=("${name}")
+          done
+          if [ "${#missing[@]}" -eq 6 ]; then
+            echo "No Developer ID here: the app gets an ad-hoc signature and is not notarized."
+            echo "identity=-" >> "${GITHUB_OUTPUT}"
+            echo "notarize=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "A release is signed with a Developer ID or not at all. Missing: ${missing[*]}." >&2
+            exit 1
+          fi
+
+          # A keychain of this job alone, removed in the last step.
+          keychain="${RUNNER_TEMP}/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          certificate="${RUNNER_TEMP}/certificate.p12"
+          security create-keychain -p "${keychain_password}" "${keychain}"
+          security set-keychain-settings -lut 21600 "${keychain}"
+          security unlock-keychain -p "${keychain_password}" "${keychain}"
+          printf '%s' "${APPLE_CERTIFICATE}" | base64 --decode > "${certificate}"
+          security import "${certificate}" -f pkcs12 -k "${keychain}" -P "${APPLE_CERTIFICATE_PASSWORD}" -T /usr/bin/codesign
+          rm -f "${certificate}"
+          # Apple's intermediate that issued the certificate: a runner without it finds no valid
+          # identity. Pinned, so nothing else can be put into the chain.
+          intermediate="${RUNNER_TEMP}/DeveloperIDG2CA.cer"
+          curl --fail --silent --show-error --location --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "${intermediate}"
+          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  ${intermediate}" | shasum -a 256 --check --quiet
+          # A runner that already trusts this intermediate refuses a second copy; the identity
+          # check below is what tells whether the chain is complete.
+          if ! imported="$(security import "${intermediate}" -k "${keychain}" 2>&1)"; then
+            case "${imported}" in
+              *"already exists"*) echo "The runner already has Apple's intermediate." ;;
+              *) echo "${imported}" >&2; exit 1 ;;
+            esac
+          fi
+          rm -f "${intermediate}"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${keychain_password}" "${keychain}" > /dev/null
+          # In front of the keychains that are already searched, so codesign finds the identity
+          # by its name.
+          existing=()
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line#\"}"; line="${line%\"}"
+            if [ -n "${line}" ]; then existing+=("${line}"); fi
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${keychain}" ${existing[@]+"${existing[@]}"}
+
+          # Only an identity whose chain to Apple checks out is listed as valid, so this also
+          # catches a certificate that expired or was revoked.
+          identity="$(security find-identity -v -p codesigning "${keychain}" | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -n 1)"
+          if [ -z "${identity}" ]; then
+            echo "APPLE_CERTIFICATE holds no valid Developer ID Application identity:" >&2
+            security find-identity -p codesigning "${keychain}" >&2
+            exit 1
+          fi
+          case "${identity}" in
+            *"(${APPLE_TEAM_ID})") ;;
+            *) echo "The certificate is not of team APPLE_TEAM_ID." >&2; exit 1 ;;
+          esac
+
+          # The key that notarizes, as a file of this job alone. Asking Apple for the history
+          # proves the key works before anything is built.
+          ( umask 077; printf '%s\n' "${APPLE_API_KEY_P8}" > "${RUNNER_TEMP}/notarization-key.p8" )
+          xcrun notarytool history --key "${RUNNER_TEMP}/notarization-key.p8" --key-id "${APPLE_API_KEY}" --issuer "${APPLE_API_ISSUER}" > /dev/null \
+            || { echo "Apple does not accept the notarization key (APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_P8)." >&2; exit 1; }
+
+          echo "identity=${identity}" >> "${GITHUB_OUTPUT}"
+          echo "notarize=true" >> "${GITHUB_OUTPUT}"
+
       - name: Build app (Apple Silicon and Intel)
         env:
           UNIVERSAL: "1"
+          SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}" macos/build-app.sh
@@ -150,8 +240,47 @@ jobs:
           lipo -archs macos/build/Chatkeep.app/Contents/Resources/chatkeep
           macos/build/Chatkeep.app/Contents/Resources/chatkeep --version
 
+      # The app gets its own ticket before it goes into the disk image, so a copy dragged out of
+      # the image opens without a warning, also offline.
+      - name: Notarize the app
+        if: steps.signing.outputs.notarize == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/notarization-key.p8
+        run: |
+          set -euo pipefail
+          app="macos/build/Chatkeep.app"
+          # Every piece of code in the app is of this team.
+          while IFS= read -r -d '' code; do
+            details="$(codesign --display --verbose=2 "${code}" 2>&1)"
+            grep -q "^TeamIdentifier=${APPLE_TEAM_ID}$" <<< "${details}" || { echo "Not signed by the team: ${code}" >&2; exit 1; }
+          done < <(find "${app}" \( -name '*.app' -o -name '*.xpc' -o -name '*.framework' -o -name Autoupdate -o -path '*/Contents/MacOS/*' -o -path '*/Contents/Resources/chatkeep' \) -not -type l -print0)
+          macos/scripts/notarize.sh "${app}"
+          spctl --assess --type execute --verbose=2 "${app}"
+
       - name: Build DMG
         run: VERSION="${GITHUB_REF_NAME#v}" macos/scripts/make-dmg.sh
+
+      # Before the update feed is written: stapling changes the disk image, and the feed signs
+      # the file people download.
+      - name: Sign and notarize the DMG
+        if: steps.signing.outputs.notarize == 'true'
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/notarization-key.p8
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(macos/build/Chatkeep-*.dmg)
+          [ "${#images[@]}" -eq 1 ] || { echo "Expected one disk image, found: ${images[*]}" >&2; exit 1; }
+          image="${images[0]}"
+          codesign --force --timestamp --sign "${IDENTITY}" "${image}"
+          macos/scripts/notarize.sh "${image}"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "${image}"
 
       # The app's updater only installs a DMG and a feed signed with this key, whose only copy
       # outside CI is in 1Password. sign_update comes from the Sparkle package swift build fetched.
@@ -173,6 +302,13 @@ jobs:
             macos/build/appcast.xml
           if-no-files-found: error
           retention-days: 1
+
+      # Also after a step that failed, and when Prepare signing stopped halfway.
+      - name: Remove the signing keychain and the notarization key
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/notarization-key.p8" "${RUNNER_TEMP}/certificate.p12"
+          security delete-keychain "${RUNNER_TEMP}/signing.keychain-db" 2>/dev/null || true
 
   release:
     name: Publish release
