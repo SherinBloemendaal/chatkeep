@@ -609,3 +609,224 @@ struct RemoveGatewayConnectorSheet: View {
         }
     }
 }
+
+// MARK: - The address
+
+/// Why a change to the address failed, as a notice on the page or in a dialog, with the button
+/// that leads to the fix: Change Port when another program has the port, New Address when its
+/// file cannot be read, else Try Again. The key is never in it.
+struct GatewayAddressFailureNotice: View {
+    let error: ChatkeepError
+    var retry: (() -> Void)?
+    var dismiss: (() -> Void)?
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let failure = GatewayAddressFailure(error)
+        let words = GatewayAddressFailure.words(error)
+        NoticeBanner(kind: .error, title: words.title, text: words.text) {
+            HStack(spacing: 8) {
+                if let title = failure.actionTitle {
+                    let busy = app.connectors.isTakingOver ? "Chatkeep is starting the address again." : nil
+                    Button(title) {
+                        if failure == .portTaken {
+                            app.connectors.changePort(in: app)
+                        } else {
+                            app.present(.newGatewayAddress)
+                        }
+                    }
+                    .secondaryActionStyle()
+                    .disabled(busy != nil)
+                    .help(busy ?? title)
+                } else if let retry {
+                    Button("Try Again", action: retry)
+                        .secondaryActionStyle()
+                }
+                if let dismiss {
+                    Button("Dismiss", systemImage: "xmark", action: dismiss)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Hide this message")
+                }
+            }
+        }
+    }
+}
+
+/// `claude gateway address on`: keep the address answering in the background.
+struct TurnOnGatewayAddressSheet: View {
+    @State private var run = GatewayRun<GatewayAddressReport>()
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GatewayDialog(
+            title: "Turn On the Address?",
+            help: GatewayAddressBar.help
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Chatkeep keeps one address answering on this Mac, also after a restart. Claude Code in a terminal, Cursor and other apps can then use your connectors through it.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if run.isRunning {
+                    InlineProgress(text: "Turning on the address…")
+                }
+                if let error = run.error {
+                    GatewayAddressFailureNotice(error: error, retry: turnOn)
+                }
+            }
+        } buttons: {
+            DialogCancel(busy: run.isRunning) { dismiss() }
+            Button("Turn On", action: turnOn)
+                .primaryActionStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(run.isRunning || run.error != nil)
+                .help(run.error == nil ? "Keep the address answering on this Mac" : "See the message above")
+        }
+        .interactiveDismissDisabled(run.isRunning)
+    }
+
+    private func turnOn() {
+        run.run(CLI.turnOnGatewayAddress(), with: app.runner) { response in
+            app.connectors.addressChanged(in: app)
+            if response != nil { dismiss() }
+        }
+    }
+}
+
+/// `claude gateway address off`: stop answering in the background; the address is kept.
+struct TurnOffGatewayAddressSheet: View {
+    @State private var run = GatewayRun<GatewayAddressReport>()
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GatewayDialog(title: "Turn Off the Address?") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Claude Code, Cursor and other apps that use it lose your connectors until you turn it on again. The address stays the same.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if let error = run.error {
+                    GatewayAddressFailureNotice(error: error, retry: turnOff)
+                }
+            }
+        } buttons: {
+            DialogCancel(busy: run.isRunning) { dismiss() }
+            Button("Turn Off", role: .destructive, action: turnOff)
+                .destructiveActionStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(run.isRunning)
+        }
+        .interactiveDismissDisabled(run.isRunning)
+    }
+
+    private func turnOff() {
+        run.run(CLI.turnOffGatewayAddress(), with: app.runner) { response in
+            app.connectors.addressChanged(in: app)
+            if response != nil { dismiss() }
+        }
+    }
+}
+
+/// `claude gateway address new`: a new key; the old address stops working at once.
+struct NewGatewayAddressSheet: View {
+    @State private var run = GatewayRun<GatewayAddressReport>()
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GatewayDialog(
+            title: "Stop the Old Address and Make a New One?",
+            help: "Do this when someone else may have the address: with it they could use your connectors"
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("The old address stops working at once. Copy the new one afterwards and give it to Claude Code, Cursor and the other apps that use it.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if let error = run.error {
+                    GatewayAddressFailureNotice(error: error, retry: makeNew)
+                }
+            }
+        } buttons: {
+            DialogCancel(busy: run.isRunning) { dismiss() }
+            Button("Make New Address", role: .destructive, action: makeNew)
+                .destructiveActionStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(run.isRunning)
+        }
+        .interactiveDismissDisabled(run.isRunning)
+    }
+
+    private func makeNew() {
+        run.run(CLI.newGatewayAddress(), with: app.runner) { response in
+            app.connectors.addressChanged(in: app)
+            if response != nil { dismiss() }
+        }
+    }
+}
+
+/// `claude gateway address port`: the same key on another port.
+struct GatewayAddressPortSheet: View {
+    let current: Int
+    @State private var text: String
+    @State private var run = GatewayRun<GatewayAddressReport>()
+    @FocusState private var isFocused: Bool
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    init(current: Int) {
+        self.current = current
+        _text = State(initialValue: String(current))
+    }
+
+    private var port: Int? { GatewayPortForm.port(text) }
+
+    private var portError: String? {
+        if let problem = GatewayPortForm.problem(text) { return problem }
+        guard let error = run.error, GatewayAddressFailure(error) == .portTaken, let port else { return nil }
+        return GatewayPortForm.takenProblem(port)
+    }
+
+    /// Why Change Port cannot run; `nil` when it can.
+    private var changeProblem: String? {
+        if run.isRunning { return "Chatkeep is changing the port." }
+        guard let port, portError == nil else { return "Fill in a port from \(GatewayPortForm.lowest) to \(GatewayPortForm.highest) first." }
+        return port == current ? "This is the port the address has now." : nil
+    }
+
+    var body: some View {
+        GatewayDialog(
+            title: "Change the Port",
+            help: "The port is the number after 127.0.0.1: in the address. Pick another one when another program uses it. Apps that use the address need the new one afterwards"
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                DialogField(title: "Port", error: portError) {
+                    TextField("Port", text: $text, prompt: Text(String(GatewayPortForm.usual)))
+                        .labelsHidden()
+                        .pillField()
+                        .frame(width: 140)
+                        .focused($isFocused)
+                }
+                if let error = run.error, GatewayAddressFailure(error) != .portTaken {
+                    GatewayAddressFailureNotice(error: error, retry: change)
+                }
+            }
+            .disabled(run.isRunning)
+        } buttons: {
+            DialogCancel(busy: run.isRunning) { dismiss() }
+            Button("Change Port", action: change)
+                .primaryActionStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(changeProblem != nil)
+                .help(changeProblem ?? "Answer on port \(text) from now on")
+        }
+        .interactiveDismissDisabled(run.isRunning)
+        .onAppear { isFocused = true }
+        .onChange(of: text) { run.reset() }
+    }
+
+    private func change() {
+        guard let port, changeProblem == nil || run.error != nil else { return }
+        run.run(CLI.gatewayAddressPort(port), with: app.runner) { response in
+            app.connectors.addressChanged(in: app)
+            if response != nil { dismiss() }
+        }
+    }
+}

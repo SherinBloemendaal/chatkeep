@@ -75,6 +75,37 @@ extension CLI {
         WriteCommand(arguments: Arguments(words: ["claude", "gateway", "uninstall"]))
     }
 
+    /// The gateway's own address and its background service. The answer holds the key: it is
+    /// kept in memory only.
+    public static func gatewayAddress() -> Command<GatewayAddressState> {
+        Command(Arguments(words: ["claude", "gateway", "address", "show"]), changesData: false)
+    }
+
+    /// Makes the address when there is none and keeps it answering in the background. When it
+    /// runs already it is started again, so this chatkeep takes over after an update.
+    public static func turnOnGatewayAddress() -> WriteCommand<GatewayAddressReport> {
+        addressWrite("on")
+    }
+
+    /// Stops answering in the background. The address is kept.
+    public static func turnOffGatewayAddress() -> WriteCommand<GatewayAddressReport> {
+        addressWrite("off")
+    }
+
+    /// A new key: the old address stops working at once.
+    public static func newGatewayAddress() -> WriteCommand<GatewayAddressReport> {
+        addressWrite("new")
+    }
+
+    /// The same key on another port, from `GatewayPortForm.lowest` to `highest`.
+    public static func gatewayAddressPort(_ port: Int) -> WriteCommand<GatewayAddressReport> {
+        WriteCommand(arguments: Arguments(words: ["claude", "gateway", "address", "port"], positionals: [String(port)]))
+    }
+
+    private static func addressWrite(_ word: String) -> WriteCommand<GatewayAddressReport> {
+        WriteCommand(arguments: Arguments(words: ["claude", "gateway", "address", word]))
+    }
+
     private static func gatewayWrite(_ word: String, _ key: String) -> WriteCommand<GatewayReport> {
         WriteCommand(arguments: Arguments(words: ["claude", "gateway", word], positionals: [key]))
     }

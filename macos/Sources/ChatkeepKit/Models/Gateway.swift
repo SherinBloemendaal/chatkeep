@@ -279,6 +279,10 @@ public enum GatewayRefusal: Sendable, Hashable {
     case configUnreadable
     /// The Keychain cannot be used: in a refresh on a Mac, a Keychain that refuses.
     case keychainUnavailable
+    /// Another program uses the port of the address.
+    case portTaken
+    /// The file that holds the address cannot be read; a new address replaces it.
+    case addressUnreadable
     case other
 
     public init(reason: String?) {
@@ -301,11 +305,148 @@ public enum GatewayRefusal: Sendable, Hashable {
         case "no_desktop_app": .noDesktopApp
         case "config_unreadable": .configUnreadable
         case "keychain_unavailable": .keychainUnavailable
+        case "port_taken": .portTaken
+        case "address_unreadable": .addressUnreadable
         default: .other
         }
     }
 
     public init(_ error: ChatkeepError) {
         self.init(reason: error.kind == .failed ? error.reason : nil)
+    }
+}
+
+// MARK: - The gateway's own address
+
+/// The background service that keeps the gateway's address answering, from login on.
+public struct GatewayService: Codable, Sendable, Hashable {
+    public var label: String
+    /// Whether this system can run it in the background.
+    public var available: Bool
+    public var agentPath: String?
+    public var installed: Bool
+    public var running: Bool
+    /// The chatkeep version that answers on the address's port; `nil` when nothing (or
+    /// something other than chatkeep) answers there.
+    public var version: String?
+    /// The version of the chatkeep that gave this answer.
+    public var thisVersion: String
+
+    public init(label: String = "dev.chatkeep.gateway", available: Bool, agentPath: String? = nil, installed: Bool, running: Bool, version: String? = nil, thisVersion: String) {
+        self.label = label
+        self.available = available
+        self.agentPath = agentPath
+        self.installed = installed
+        self.running = running
+        self.version = version
+        self.thisVersion = thisVersion
+    }
+}
+
+/// The gateway's one address on this Mac, `http://127.0.0.1:PORT/mcp/KEY`. Anyone who has the
+/// whole address can use the user's connectors, so it never shows in a description, a dump or
+/// a log: those get the address with its key hidden.
+public struct GatewayLocalAddress: Codable, Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var port: Int
+    /// When the key was made.
+    public var madeAt: Date?
+    /// The whole address, key and all. Only `address show` gives it; the writes leave it out.
+    public var url: String?
+
+    public init(port: Int, madeAt: Date? = nil, url: String? = nil) {
+        self.port = port
+        self.madeAt = madeAt
+        self.url = url
+    }
+
+    /// The address with its key hidden, for the screen.
+    public var masked: String { GatewayAddressKey.masked(url, port: port) }
+
+    public var description: String { masked }
+    public var debugDescription: String { masked }
+    public var customMirror: Mirror {
+        Mirror(self, children: ["port": port, "madeAt": madeAt as Any, "url": masked])
+    }
+}
+
+/// `claude gateway address show`.
+public struct GatewayAddressState: Codable, Sendable, Hashable, ResultPayload, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var settingsPath: String
+    /// `nil` when there is no address yet.
+    public var address: GatewayLocalAddress?
+    public var service: GatewayService
+    /// `claude mcp add --transport http chatkeep URL`, key and all; `nil` without an address.
+    public var claudeCodeCommand: String?
+
+    public init(settingsPath: String, address: GatewayLocalAddress?, service: GatewayService, claudeCodeCommand: String?) {
+        self.settingsPath = settingsPath
+        self.address = address
+        self.service = service
+        self.claudeCodeCommand = claudeCodeCommand
+    }
+
+    public var description: String { "GatewayAddressState(address: \(address?.masked ?? "none"), service: \(service))" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror {
+        Mirror(self, children: [
+            "settingsPath": settingsPath,
+            "address": address as Any,
+            "service": service,
+            "claudeCodeCommand": claudeCodeCommand.map(GatewayAddressKey.redact) as Any,
+        ])
+    }
+}
+
+/// `claude gateway address on`, `off`, `new` and `port`: the report and the address and its
+/// service afterwards. The address holds no key here.
+public struct GatewayAddressReport: Sendable, Hashable, Decodable, ReportPayload {
+    public var report: Report
+    public var settingsPath: String
+    public var address: GatewayLocalAddress?
+    public var service: GatewayService
+
+    private enum CodingKeys: String, CodingKey {
+        case settingsPath
+        case address
+        case service
+    }
+
+    public init(from decoder: any Decoder) throws {
+        report = try Report(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        settingsPath = try container.decode(String.self, forKey: .settingsPath)
+        address = try container.decodeIfPresent(GatewayLocalAddress.self, forKey: .address)
+        service = try container.decode(GatewayService.self, forKey: .service)
+    }
+}
+
+/// Hides the key of the gateway's address, wherever it could show.
+public enum GatewayAddressKey {
+    /// What stands in place of the key.
+    public static let hidden = "••••••••"
+
+    /// `http://127.0.0.1:47600/mcp/••••••••`: the address up to its key. Without an address
+    /// that can be read, the one the port gives.
+    public static func masked(_ url: String?, port: Int) -> String {
+        if let url, let range = url.range(of: "/mcp/") {
+            return String(url[..<range.upperBound]) + hidden
+        }
+        return "http://127.0.0.1:\(port)/mcp/\(hidden)"
+    }
+
+    /// `text` with the key of every address of the gateway in it hidden. The key is base64url,
+    /// so it ends at the first other character.
+    public static func redact(_ text: String) -> String {
+        text.replacing(/\/mcp\/[A-Za-z0-9_\-]+/) { _ in "/mcp/\(hidden)" }
+    }
+
+    /// The error without anything that could hold the key: its message and hint redacted, and
+    /// without the tool's whole answer.
+    public static func redact(_ error: ChatkeepError) -> ChatkeepError {
+        var error = error
+        error.message = redact(error.message)
+        error.hint = error.hint.map(redact)
+        error.document = nil
+        return error
     }
 }

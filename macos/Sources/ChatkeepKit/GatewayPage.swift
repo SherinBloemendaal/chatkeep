@@ -615,3 +615,104 @@ public enum ConnectorActions {
         return (connector.name, connector.urlMasked ? "" : connector.url ?? "")
     }
 }
+
+/// The Address part of the Connectors page: the gateway as one address on this Mac, for Claude
+/// Code in a terminal, Cursor and other apps. What it shows, and why an action cannot be used.
+public enum GatewayAddressPart {
+    public enum Status: Sendable, Hashable {
+        /// No address yet, or nothing keeps it answering in the background.
+        case off
+        /// It answers in the background.
+        case on
+        /// The background service is there, but nothing answers at the address.
+        case notAnswering
+    }
+
+    static let reading = "Chatkeep is still reading the address."
+    static let takingOver = "Chatkeep is starting the address again."
+    public static let unavailable = "Chatkeep cannot keep the address answering on this Mac."
+    static let noAddress = "There is no address yet. Turn it on first."
+
+    public static func status(_ state: GatewayAddressState) -> Status {
+        guard state.address != nil, state.service.installed else { return .off }
+        return state.service.version == nil ? .notAnswering : .on
+    }
+
+    /// The chip after the address; `nil` while it is off.
+    public static func chip(_ state: GatewayAddressState) -> GatewayChip? {
+        switch status(state) {
+        case .off:
+            nil
+        case .on:
+            GatewayChip("On", .good, symbol: "checkmark", help: "It answers on this Mac, also after a restart.")
+        case .notAnswering:
+            GatewayChip(
+                "Not answering",
+                .failure,
+                symbol: "exclamationmark.octagon.fill",
+                help: "Chatkeep keeps it on, but nothing answers at it now. When this stays, another program may use its port: choose Change Port… in the More menu."
+            )
+        }
+    }
+
+    /// The address as the page shows it, its key hidden; `nil` without an address.
+    public static func shown(_ state: GatewayAddressState) -> String? {
+        state.address?.masked
+    }
+
+    /// Why a change cannot run now. `busy`: the page itself is starting the address again.
+    private static func changeProblem(_ state: GatewayAddressState?, busy: Bool) -> String? {
+        guard let state else { return reading }
+        if busy { return takingOver }
+        return state.service.available ? nil : unavailable
+    }
+
+    public static func turnOnProblem(_ state: GatewayAddressState?, busy: Bool) -> String? {
+        if let problem = changeProblem(state, busy: busy) { return problem }
+        guard let state, status(state) == .off else { return "The address is on already." }
+        return nil
+    }
+
+    public static func turnOffProblem(_ state: GatewayAddressState?, busy: Bool) -> String? {
+        if let problem = changeProblem(state, busy: busy) { return problem }
+        return state?.service.installed == true ? nil : "The address is off already."
+    }
+
+    public static func newAddressProblem(_ state: GatewayAddressState?, busy: Bool) -> String? {
+        if let problem = changeProblem(state, busy: busy) { return problem }
+        return state?.address == nil ? noAddress : nil
+    }
+
+    /// Change Port also works without an address: it then makes one on that port.
+    public static func portProblem(_ state: GatewayAddressState?, busy: Bool) -> String? {
+        changeProblem(state, busy: busy)
+    }
+
+    public static func copyAddressProblem(_ state: GatewayAddressState?) -> String? {
+        guard let state else { return reading }
+        return state.address?.url == nil ? noAddress : nil
+    }
+
+    public static func copyCommandProblem(_ state: GatewayAddressState?) -> String? {
+        guard let state else { return reading }
+        return state.claudeCodeCommand == nil ? noAddress : nil
+    }
+
+    /// The whole address, key and all, for the clipboard.
+    public static func copyableAddress(_ state: GatewayAddressState?) -> String? {
+        state?.address?.url
+    }
+
+    /// The port Change Port starts with.
+    public static func port(_ state: GatewayAddressState?) -> Int {
+        state?.address?.port ?? GatewayPortForm.usual
+    }
+
+    /// Whether the page starts the address again by itself, so this chatkeep takes over from
+    /// another version that answers there now. Only once per run of the app, so a failure never
+    /// makes it try again and again.
+    public static func takesOver(_ state: GatewayAddressState, alreadyTried: Bool) -> Bool {
+        guard !alreadyTried, state.service.available, state.service.installed, let version = state.service.version else { return false }
+        return version != state.service.thisVersion
+    }
+}

@@ -30,9 +30,9 @@ struct ConnectorsView: View {
 
     @ViewBuilder
     private var banners: some View {
-        let errors = [model.gatewayList.error, model.refreshError, model.actionError, model.connectorList.error].compactMap(\.self)
+        let errors = [model.gatewayList.error, model.refreshError, model.actionError, model.connectorList.error, model.addressError, model.takeoverError].compactMap(\.self)
         let notices = model.notices
-        if !errors.isEmpty || !notices.isEmpty {
+        if !errors.isEmpty || !notices.isEmpty || model.address != nil {
             BannerStack {
                 if let error = model.gatewayList.error {
                     ErrorNotice(error: error, retry: { model.loadAll() }, dismiss: { model.gatewayList.error = nil })
@@ -46,8 +46,19 @@ struct ConnectorsView: View {
                 if let error = model.connectorList.error {
                     ErrorNotice(error: error, retryTitle: "Refresh", retry: { model.loadAll() }, dismiss: { model.connectorList.error = nil })
                 }
+                if let error = model.addressError {
+                    GatewayAddressFailureNotice(error: error, retry: { model.loadAddress() }, dismiss: { model.addressError = nil })
+                }
+                if let error = model.takeoverError {
+                    GatewayAddressFailureNotice(error: error, dismiss: { model.takeoverError = nil })
+                }
                 ForEach(notices) { notice in
                     GatewayNoticeBanner(notice: notice, model: model)
+                }
+                // Next to the state of Chatkeep in the Claude app: the other way in, for the
+                // apps that take an address.
+                if let state = model.address {
+                    GatewayAddressBar(state: state, model: model)
                 }
             }
         }
@@ -261,6 +272,90 @@ struct GatewayNoticeBanner: View {
         case .wait: .wait
         case .error: .error
         }
+    }
+}
+
+/// The gateway as one address on this Mac, for Claude Code in a terminal, Cursor and other
+/// apps: off with the button that turns it on, or the address with its key hidden, its state and
+/// its actions.
+struct GatewayAddressBar: View {
+    let state: GatewayAddressState
+    let model: ConnectorsModel
+    @Environment(AppModel.self) private var app
+
+    static let help = "Claude Code in a terminal, Cursor and other apps on this Mac can use these connectors through one address. It works on this Mac only. Anyone who has the whole address can use your connectors, so keep it to yourself like a password"
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "link")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            HStack(spacing: 4) {
+                Text("Address").fontWeight(.semibold)
+                HelpTip(text: Self.help)
+            }
+            if let shown = GatewayAddressPart.shown(state), GatewayAddressPart.status(state) != .off {
+                AddressCell(url: shown, masked: true)
+                    .layoutPriority(-1)
+                if let chip = GatewayAddressPart.chip(state) {
+                    GatewayChipView(chip: chip)
+                }
+            } else {
+                Text("The address is off.").foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            actions
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sectionCard()
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if GatewayAddressPart.status(state) == .off {
+            let turnOn = model.addressProblem(GatewayAddressPart.turnOnProblem)
+            Button("Turn On Address…") { app.present(.turnOnGatewayAddress) }
+                .secondaryActionStyle()
+                .disabled(turnOn != nil)
+                .help(turnOn ?? "Keep one address answering on this Mac for Claude Code, Cursor and other apps")
+        } else {
+            HStack(spacing: 8) {
+                let copy = model.addressCopyProblem(GatewayAddressPart.copyAddressProblem)
+                let command = model.addressCopyProblem(GatewayAddressPart.copyCommandProblem)
+                Button("Copy Address") { model.copyAddress() }
+                    .secondaryActionStyle()
+                    .disabled(copy != nil)
+                    .help(copy ?? "Copy the whole address, for an app that takes one")
+                Button("Copy Claude Code Command") { model.copyClaudeCodeCommand() }
+                    .secondaryActionStyle()
+                    .disabled(command != nil)
+                    .help(command ?? "Copy the command that adds the address to Claude Code in a terminal")
+                more
+            }
+        }
+    }
+
+    /// The rarer changes, as in the menu of a row: an item that is switched off says why in its
+    /// own title.
+    private var more: some View {
+        let new = model.addressProblem(GatewayAddressPart.newAddressProblem)
+        let port = model.addressProblem(GatewayAddressPart.portProblem)
+        let turnOff = model.addressProblem(GatewayAddressPart.turnOffProblem)
+        return Menu("More") {
+            Button(MenuTitle.make("New Address…", unavailable: new)) { app.present(.newGatewayAddress) }
+                .disabled(new != nil)
+            Button(MenuTitle.make("Change Port…", unavailable: port)) { model.changePort(in: app) }
+                .disabled(port != nil)
+            Divider()
+            Button(MenuTitle.make("Turn Off Address…", unavailable: turnOff)) { app.present(.turnOffGatewayAddress) }
+                .disabled(turnOff != nil)
+        }
+        .pillMenuStyle()
+        .fixedSize()
+        .help("Make a new address, change its port or turn it off")
     }
 }
 

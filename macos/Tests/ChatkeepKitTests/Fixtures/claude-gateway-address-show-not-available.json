@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "command": "claude gateway address show",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
+        "address": null,
+        "service": {
+          "label": "dev.chatkeep.gateway",
+          "available": false,
+          "agent_path": null,
+          "installed": false,
+          "running": false,
+          "version": null,
+          "this_version": "1.8.0"
+        },
+        "claude_code_command": null
+      }
+    }
+  ]
+}

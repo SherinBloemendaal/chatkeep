@@ -30,6 +30,20 @@ final class ConnectorsModel {
     var restartDismissed = false
     private var refreshTask: Task<Void, Never>?
 
+    /// The gateway's own address and its background service. It holds the key, so it is kept in
+    /// memory only and never logged.
+    private(set) var address: GatewayAddressState?
+    private(set) var isLoadingAddress = false
+    /// Reading the address failed. Its key is never in it.
+    var addressError: ChatkeepError?
+    /// Starting the address again by itself, after an update, failed. Its key is never in it.
+    var takeoverError: ChatkeepError?
+    /// The page is starting the address again by itself.
+    private(set) var isTakingOver = false
+    /// Whether the page tried that in this run of the app; it never tries twice.
+    private var triedTakeover = false
+    private var addressTask: Task<Void, Never>?
+
     /// The app's own memory that Chatkeep was in the Claude app once, so a line that is gone
     /// later is told apart from one that was never added.
     private static let wasInstalledKey = "gatewayWasInstalled"
@@ -45,6 +59,79 @@ final class ConnectorsModel {
         connectorList.load(CLI.connectors(), with: runner) { $0.data }
         pluginList.load(CLI.plugins(), with: runner) { $0.data }
         loadTodo()
+        loadAddress()
+    }
+
+    // MARK: - The address
+
+    /// Reads the address. When another version of chatkeep answers there, this one takes over,
+    /// once per run of the app.
+    func loadAddress() {
+        addressTask?.cancel()
+        isLoadingAddress = true
+        addressTask = Task {
+            do throws(ChatkeepError) {
+                let response = try await runner.run(CLI.gatewayAddress())
+                guard !Task.isCancelled else { return }
+                if let state = response.data {
+                    address = state
+                    addressError = nil
+                    takeOverIfAnotherVersion(state)
+                } else {
+                    addressError = ChatkeepError(kind: .unreadableOutput, message: "The chatkeep tool gave no result for \(response.command).")
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if error.kind != .cancelled { addressError = GatewayAddressKey.redact(error) }
+            }
+            isLoadingAddress = false
+        }
+    }
+
+    private func takeOverIfAnotherVersion(_ state: GatewayAddressState) {
+        guard GatewayAddressPart.takesOver(state, alreadyTried: triedTakeover) else { return }
+        triedTakeover = true
+        isTakingOver = true
+        takeoverError = nil
+        Task {
+            do throws(ChatkeepError) {
+                _ = try await runner.run(CLI.turnOnGatewayAddress().command(.apply))
+            } catch {
+                if error.kind != .cancelled { takeoverError = GatewayAddressKey.redact(error) }
+            }
+            isTakingOver = false
+            loadAddress()
+        }
+    }
+
+    /// After a change to the address: read it again, with everything else a write may change.
+    func addressChanged(in app: AppModel) {
+        app.dataChanged()
+        if !hasLoaded { loadAddress() }
+    }
+
+    /// Why an action of the address cannot run now, for the page, its notices and the menu bar.
+    func addressProblem(_ problem: (GatewayAddressState?, Bool) -> String?) -> String? {
+        if address == nil, !isLoadingAddress {
+            return addressError == nil ? "Open Connectors first." : "Chatkeep could not read the address."
+        }
+        return problem(address, isTakingOver)
+    }
+
+    func addressCopyProblem(_ problem: (GatewayAddressState?) -> String?) -> String? {
+        addressProblem { state, _ in problem(state) }
+    }
+
+    func copyAddress() {
+        if let url = GatewayAddressPart.copyableAddress(address) { Reveal.copy(url) }
+    }
+
+    func copyClaudeCodeCommand() {
+        if let command = address?.claudeCodeCommand { Reveal.copy(command) }
+    }
+
+    func changePort(in app: AppModel) {
+        app.present(.gatewayAddressPort(current: GatewayAddressPart.port(address)))
     }
 
     /// The steps left in Claude, also for the sidebar badge before the screens are opened. The
@@ -384,6 +471,27 @@ struct ConnectorsMenu: Commands {
             .disabled(change != nil)
             Button(MenuTitle.make("Add Chatkeep to Claude App…", unavailable: install)) { model.install(in: app) }
                 .disabled(install != nil)
+            Menu("Address") {
+                let turnOn = model.addressProblem(GatewayAddressPart.turnOnProblem)
+                let copy = model.addressCopyProblem(GatewayAddressPart.copyAddressProblem)
+                let command = model.addressCopyProblem(GatewayAddressPart.copyCommandProblem)
+                let new = model.addressProblem(GatewayAddressPart.newAddressProblem)
+                let port = model.addressProblem(GatewayAddressPart.portProblem)
+                let turnOff = model.addressProblem(GatewayAddressPart.turnOffProblem)
+                Button(MenuTitle.make("Turn On Address…", unavailable: turnOn)) { app.present(.turnOnGatewayAddress) }
+                    .disabled(turnOn != nil)
+                Button(MenuTitle.make("Copy Address", unavailable: copy)) { model.copyAddress() }
+                    .disabled(copy != nil)
+                Button(MenuTitle.make("Copy Claude Code Command", unavailable: command)) { model.copyClaudeCodeCommand() }
+                    .disabled(command != nil)
+                Divider()
+                Button(MenuTitle.make("New Address…", unavailable: new)) { app.present(.newGatewayAddress) }
+                    .disabled(new != nil)
+                Button(MenuTitle.make("Change Port…", unavailable: port)) { model.changePort(in: app) }
+                    .disabled(port != nil)
+                Button(MenuTitle.make("Turn Off Address…", unavailable: turnOff)) { app.present(.turnOffGatewayAddress) }
+                    .disabled(turnOff != nil)
+            }
             Divider()
             let make = model.makeLocalProblem(on: screen)
             let remove = model.removeLocalProblem(on: screen)

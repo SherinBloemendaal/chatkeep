@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "command": "claude gateway address show",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
+        "address": {
+          "port": 47600,
+          "made_at": "2026-12-07T10:00:00Z",
+          "url": "http://127.0.0.1:47600/mcp/0000000000000000000000000000000000000000000"
+        },
+        "service": {
+          "label": "dev.chatkeep.gateway",
+          "available": true,
+          "agent_path": "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
+          "installed": true,
+          "running": true,
+          "version": "1.8.0",
+          "this_version": "1.8.0"
+        },
+        "claude_code_command": "claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/0000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

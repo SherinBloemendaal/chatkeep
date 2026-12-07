@@ -238,3 +238,69 @@ public enum GatewayInstallFailure {
         }
     }
 }
+
+/// The field of Change Port, checked as the tool checks it.
+public enum GatewayPortForm {
+    public static let lowest = 1024
+    public static let highest = 65535
+    /// The port the tool picks for a new address.
+    public static let usual = 47600
+
+    /// The port typed, when the address can use it.
+    public static func port(_ text: String) -> Int? {
+        guard let port = Int(text.trimmingCharacters(in: .whitespaces)), (lowest...highest).contains(port) else { return nil }
+        return port
+    }
+
+    /// Why `text` cannot be used; `nil` when it can, and for an empty field, which only keeps
+    /// the button off.
+    public static func problem(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, port(text) == nil else { return nil }
+        return "Use a whole number from \(lowest) to \(highest)."
+    }
+
+    /// Under the field, after the tool found the port in use.
+    public static func takenProblem(_ port: Int) -> String {
+        "Another program uses port \(port). Pick another one."
+    }
+}
+
+/// Why a change to the address failed, in words for a notice on the page or in a dialog. The
+/// key is never in them.
+public enum GatewayAddressFailure: Sendable, Hashable {
+    case portTaken
+    /// The file that holds the address cannot be read: a new address replaces it.
+    case unreadable
+    /// Anything else: the tool's own sentence shows, with any key in it hidden.
+    case other
+
+    public init(_ error: ChatkeepError) {
+        self = switch GatewayRefusal(error) {
+        case .portTaken: .portTaken
+        case .addressUnreadable: .unreadable
+        default: .other
+        }
+    }
+
+    public static func words(_ error: ChatkeepError) -> (title: String, text: String) {
+        switch Self(error) {
+        case .portTaken:
+            return ("Another program uses the port of the address", "Nothing changed. Pick another port.")
+        case .unreadable:
+            return ("Chatkeep cannot read its address", "Its file is damaged. Make a new address; the old one stops working.")
+        case .other:
+            let safe = GatewayAddressKey.redact(error)
+            return (safe.message, safe.plainHint ?? "")
+        }
+    }
+
+    /// The button of the notice, which leads to the fix; `nil` where Try Again fits.
+    public var actionTitle: String? {
+        switch self {
+        case .portTaken: "Change Port…"
+        case .unreadable: "New Address…"
+        case .other: nil
+        }
+    }
+}

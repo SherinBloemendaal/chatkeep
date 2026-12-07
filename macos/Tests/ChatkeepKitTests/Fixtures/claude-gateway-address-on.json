@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "command": "claude gateway address on",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "title": "Gateway address on",
+        "warnings": [],
+        "skipped": [],
+        "applied": [
+          "make the gateway address, on port 47600",
+          "keep the gateway address answering in the background, from login on (~/Library/LaunchAgents/dev.chatkeep.gateway.plist)"
+        ],
+        "rewritten_keys": [],
+        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
+        "address": {
+          "port": 47600,
+          "made_at": "2026-12-07T10:00:00Z"
+        },
+        "service": {
+          "label": "dev.chatkeep.gateway",
+          "available": true,
+          "agent_path": "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
+          "installed": true,
+          "running": true,
+          "version": "1.8.0",
+          "this_version": "1.8.0"
+        }
+      }
+    }
+  ]
+}

@@ -499,4 +499,192 @@ struct GatewayTests {
         #expect(TodoBanner.title(steps: 3, accounts: 2) == "3 steps are left for you in Claude, in 2 accounts")
         #expect(TodoBanner.usual.hasPrefix("Connectors of Anthropic and plugins belong to an account."))
     }
+
+    // MARK: - The address
+
+    private let zeroKey = String(repeating: "0", count: 43)
+
+    private func address(_ name: String) throws -> GatewayAddressState {
+        try #require(try Fixture.decode(name, as: GatewayAddressState.self).data)
+    }
+
+    @Test func theAddressInEachState() throws {
+        let response = try Fixture.decode("claude-gateway-address-show", as: GatewayAddressState.self)
+        #expect(response.command == "claude gateway address show")
+        let on = try #require(response.data)
+        #expect(on.settingsPath == "/Users/me/.chatkeep/gateway/address.json")
+        #expect(on.address == GatewayLocalAddress(port: 47600, madeAt: at("2026-12-07T10:00:00Z"), url: "http://127.0.0.1:47600/mcp/\(zeroKey)"))
+        #expect(on.service == GatewayService(
+            available: true,
+            agentPath: "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
+            installed: true,
+            running: true,
+            version: "1.8.0",
+            thisVersion: "1.8.0"
+        ))
+        #expect(on.claudeCodeCommand == "claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/\(zeroKey)")
+        #expect(GatewayAddressPart.status(on) == .on)
+        #expect(GatewayAddressPart.chip(on) == GatewayChip("On", .good, symbol: "checkmark", help: "It answers on this Mac, also after a restart."))
+
+        let none = try address("claude-gateway-address-show-none")
+        #expect(none.address == nil && none.claudeCodeCommand == nil && !none.service.installed)
+        #expect(GatewayAddressPart.status(none) == .off && GatewayAddressPart.chip(none) == nil)
+        #expect(GatewayAddressPart.shown(none) == nil)
+
+        let silent = try address("claude-gateway-address-show-not-answering")
+        #expect(silent.service.installed && !silent.service.running && silent.service.version == nil)
+        #expect(GatewayAddressPart.status(silent) == .notAnswering)
+        #expect(GatewayAddressPart.chip(silent)?.text == "Not answering" && GatewayAddressPart.chip(silent)?.tone == .failure)
+
+        let unavailable = try address("claude-gateway-address-show-not-available")
+        #expect(!unavailable.service.available && unavailable.service.agentPath == nil)
+        #expect(GatewayAddressPart.status(unavailable) == .off)
+
+        let older = try address("claude-gateway-address-show-older")
+        #expect(older.service.version == "1.7.2" && older.service.thisVersion == "1.8.0")
+        #expect(GatewayAddressPart.status(older) == .on)
+
+        // An address that is kept while nothing keeps it answering in the background is off.
+        var kept = on
+        kept.service.installed = false
+        kept.service.version = nil
+        #expect(GatewayAddressPart.status(kept) == .off)
+    }
+
+    @Test func theWritesOfTheAddressHoldNoKey() throws {
+        let response = try Fixture.decode("claude-gateway-address-on", as: GatewayAddressReport.self)
+        #expect(response.command == "claude gateway address on")
+        let on = try #require(response.data)
+        #expect(on.report.title == "Gateway address on" && on.report.applied.count == 2)
+        #expect(on.address == GatewayLocalAddress(port: 47600, madeAt: at("2026-12-07T10:00:00Z")))
+        #expect(on.address?.url == nil && on.service.installed)
+        #expect(on.address?.masked == "http://127.0.0.1:47600/mcp/••••••••")
+    }
+
+    @Test func theKeyIsHiddenWhereverTheAddressShows() throws {
+        let on = try address("claude-gateway-address-show")
+        #expect(GatewayAddressPart.shown(on) == "http://127.0.0.1:47600/mcp/••••••••")
+        #expect(GatewayAddressKey.masked(nil, port: 47601) == "http://127.0.0.1:47601/mcp/••••••••")
+        #expect(GatewayAddressKey.masked("http://127.0.0.1:50000/mcp/\(zeroKey)", port: 47600) == "http://127.0.0.1:50000/mcp/••••••••")
+
+        // A description, a dump or string interpolation never gives the key.
+        var dumped = ""
+        dump(on, to: &dumped)
+        for text in [String(describing: on), String(reflecting: on), "\(on)", "\(on.address!)", dumped] {
+            #expect(!text.contains(zeroKey))
+        }
+        #expect(dumped.contains("/mcp/••••••••"))
+
+        #expect(GatewayAddressKey.redact("Nothing answers at http://127.0.0.1:47600/mcp/\(zeroKey).") == "Nothing answers at http://127.0.0.1:47600/mcp/••••••••.")
+        #expect(GatewayAddressKey.redact("no address here") == "no address here")
+        let leaky = ChatkeepError(
+            kind: .unreadableOutput,
+            message: "Bad http://127.0.0.1:47600/mcp/\(zeroKey)",
+            hint: "{\"url\": \"http://127.0.0.1:47600/mcp/\(zeroKey)\"}",
+            document: Data(zeroKey.utf8)
+        )
+        let safe = GatewayAddressKey.redact(leaky)
+        #expect(!safe.message.contains(zeroKey) && safe.hint?.contains(zeroKey) == false && safe.document == nil)
+        let words = GatewayAddressFailure.words(leaky)
+        #expect(!words.title.contains(zeroKey) && !words.text.contains(zeroKey))
+    }
+
+    @Test func addressCommands() {
+        #expect(CLI.gatewayAddress().argv == ["--json", "claude", "gateway", "address", "show"])
+        #expect(!CLI.gatewayAddress().changesData)
+        #expect(CLI.turnOnGatewayAddress().command(.apply).argv == ["--json", "claude", "gateway", "address", "on", "-y"])
+        #expect(CLI.turnOffGatewayAddress().command(.apply).argv == ["--json", "claude", "gateway", "address", "off", "-y"])
+        #expect(CLI.newGatewayAddress().command(.apply).argv == ["--json", "claude", "gateway", "address", "new", "-y"])
+        #expect(CLI.gatewayAddressPort(47601).command(.apply).argv == ["--json", "claude", "gateway", "address", "port", "-y", "--", "47601"])
+        #expect(CLI.turnOnGatewayAddress().command(.apply).changesData && !CLI.turnOnGatewayAddress().command(.apply).stoppable)
+    }
+
+    @Test func whichAddressActionsCanRun() throws {
+        let on = try address("claude-gateway-address-show")
+        let none = try address("claude-gateway-address-show-none")
+        let silent = try address("claude-gateway-address-show-not-answering")
+        let unavailable = try address("claude-gateway-address-show-not-available")
+
+        // Off: only Turn On, and Change Port, which makes an address on its port.
+        #expect(GatewayAddressPart.turnOnProblem(none, busy: false) == nil)
+        #expect(GatewayAddressPart.turnOffProblem(none, busy: false) == "The address is off already.")
+        #expect(GatewayAddressPart.newAddressProblem(none, busy: false) == "There is no address yet. Turn it on first.")
+        #expect(GatewayAddressPart.portProblem(none, busy: false) == nil)
+        #expect(GatewayAddressPart.copyAddressProblem(none) == "There is no address yet. Turn it on first.")
+        #expect(GatewayAddressPart.copyCommandProblem(none) == "There is no address yet. Turn it on first.")
+        #expect(GatewayAddressPart.copyableAddress(none) == nil)
+        #expect(GatewayAddressPart.port(none) == 47600)
+
+        // On, answering or not: everything but Turn On.
+        for state in [on, silent] {
+            #expect(GatewayAddressPart.turnOnProblem(state, busy: false) == "The address is on already.")
+            #expect(GatewayAddressPart.turnOffProblem(state, busy: false) == nil)
+            #expect(GatewayAddressPart.newAddressProblem(state, busy: false) == nil)
+            #expect(GatewayAddressPart.portProblem(state, busy: false) == nil)
+            #expect(GatewayAddressPart.copyAddressProblem(state) == nil && GatewayAddressPart.copyCommandProblem(state) == nil)
+        }
+        #expect(GatewayAddressPart.copyableAddress(on) == "http://127.0.0.1:47600/mcp/\(zeroKey)")
+
+        // Not available: the changes are switched off and say why.
+        let reason = "Chatkeep cannot keep the address answering on this Mac."
+        #expect(GatewayAddressPart.turnOnProblem(unavailable, busy: false) == reason)
+        #expect(GatewayAddressPart.turnOffProblem(unavailable, busy: false) == reason)
+        #expect(GatewayAddressPart.newAddressProblem(unavailable, busy: false) == reason)
+        #expect(GatewayAddressPart.portProblem(unavailable, busy: false) == reason)
+
+        // While the page starts it again by itself, and before it is read.
+        #expect(GatewayAddressPart.turnOffProblem(on, busy: true) == "Chatkeep is starting the address again.")
+        #expect(GatewayAddressPart.newAddressProblem(on, busy: true) == "Chatkeep is starting the address again.")
+        #expect(GatewayAddressPart.turnOnProblem(nil, busy: false) == "Chatkeep is still reading the address.")
+        #expect(GatewayAddressPart.copyAddressProblem(nil) == "Chatkeep is still reading the address.")
+        // Copying needs no change, so it works while the address is started again.
+        #expect(GatewayAddressPart.copyAddressProblem(on) == nil)
+    }
+
+    @Test func anotherVersionAtTheAddressIsTakenOverOnce() throws {
+        let older = try address("claude-gateway-address-show-older")
+        #expect(GatewayAddressPart.takesOver(older, alreadyTried: false))
+        // Never twice in one run, so a failure does not loop.
+        #expect(!GatewayAddressPart.takesOver(older, alreadyTried: true))
+        // The same version, nothing answering, nothing installed, or not available: nothing to do.
+        #expect(!GatewayAddressPart.takesOver(try address("claude-gateway-address-show"), alreadyTried: false))
+        #expect(!GatewayAddressPart.takesOver(try address("claude-gateway-address-show-not-answering"), alreadyTried: false))
+        #expect(!GatewayAddressPart.takesOver(try address("claude-gateway-address-show-none"), alreadyTried: false))
+        var byHand = older
+        byHand.service.installed = false
+        #expect(!GatewayAddressPart.takesOver(byHand, alreadyTried: false))
+        // A newer chatkeep that answers is taken over too: the app runs this one.
+        var newer = older
+        newer.service.version = "1.9.0"
+        #expect(GatewayAddressPart.takesOver(newer, alreadyTried: false))
+    }
+
+    @Test func thePortField() {
+        #expect(GatewayPortForm.port("47601") == 47601)
+        #expect(GatewayPortForm.port(" 1024 ") == 1024 && GatewayPortForm.port("65535") == 65535)
+        #expect(GatewayPortForm.port("1023") == nil && GatewayPortForm.port("65536") == nil && GatewayPortForm.port("4760a") == nil)
+        #expect(GatewayPortForm.problem("") == nil)
+        #expect(GatewayPortForm.problem("80") == "Use a whole number from 1024 to 65535.")
+        #expect(GatewayPortForm.problem("47.6") == "Use a whole number from 1024 to 65535.")
+        #expect(GatewayPortForm.problem("50000") == nil)
+        #expect(GatewayPortForm.takenProblem(47601) == "Another program uses port 47601. Pick another one.")
+    }
+
+    @Test func addressFailuresInPlainWords() {
+        let refused = { (reason: String) in ChatkeepError(kind: .failed, message: "Port 47600 on this computer is in use by another program.", reason: reason) }
+        #expect(GatewayRefusal(refused("port_taken")) == .portTaken)
+        #expect(GatewayRefusal(refused("address_unreadable")) == .addressUnreadable)
+
+        let taken = refused("port_taken")
+        #expect(GatewayAddressFailure(taken) == .portTaken && GatewayAddressFailure(taken).actionTitle == "Change Port…")
+        #expect(GatewayAddressFailure.words(taken) == ("Another program uses the port of the address", "Nothing changed. Pick another port."))
+
+        let unreadable = refused("address_unreadable")
+        #expect(GatewayAddressFailure(unreadable) == .unreadable && GatewayAddressFailure(unreadable).actionTitle == "New Address…")
+        #expect(GatewayAddressFailure.words(unreadable).title == "Chatkeep cannot read its address")
+
+        let other = ChatkeepError(kind: .failed, message: "Disk full.", hint: "Free some room.")
+        #expect(GatewayAddressFailure(other) == .other && GatewayAddressFailure(other).actionTitle == nil)
+        #expect(GatewayAddressFailure.words(other) == ("Disk full.", "Free some room."))
+    }
 }
