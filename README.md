@@ -190,6 +190,9 @@ Without `--tool`, a command that names a project runs for every tool that has it
 | `chatkeep claude gateway sign-in KEY`            | Sign chatkeep in to it, in the browser.                                |
 | `chatkeep claude gateway tools KEY`              | Choose which of its tools go to Claude.                                |
 | `chatkeep claude gateway install`                | Put chatkeep in the Claude app as its one server.                      |
+| `chatkeep claude gateway address`                | The gateway as one address for Claude Code, Cursor and other clients.  |
+| `chatkeep claude gateway address on`             | Keep that address answering in the background, from login on.          |
+| `chatkeep claude gateway address new`            | Make a new address when the old one leaked.                            |
 | `chatkeep claude plugins [ls]`                   | The plugins of every account, and the ones installed on this Mac.      |
 | `chatkeep claude plugins make-local [NAME]`      | Install an account's plugin in Claude Code, for every account.         |
 | `chatkeep claude plugins remove-local [NAME]`    | Uninstall such a plugin again.                                         |
@@ -507,7 +510,35 @@ chatkeep claude gateway                 # what is there, signed in or not, and i
 
 Quit the Claude app and open it again after `install`. From then on every account has the tools, in Chat, Cowork and Code, named `<connector>__<tool>`. A service that has no sign-in page takes a key instead: `chatkeep claude gateway set-key KEY` reads it from its input, never from the command line. `on`, `off`, `rename`, `remove`, `sign-out`, `refresh` and `uninstall` do what they say. It works in the Claude app on this Mac only; claude.ai in a browser and Claude on a phone do not see it, and a connector of Anthropic itself (it has no address) stays per account.
 
-The sign-ins chatkeep gets this way, and the keys you give it, are the only secrets chatkeep ever keeps. They are in your macOS login Keychain under the service `chatkeep-gateway`, never in a file, a log or an error, and chatkeep still never touches the Claude app's own tokens. chatkeep is not signed with a developer certificate, so it makes and reads these items through the system's `/usr/bin/security`; otherwise macOS would ask for your Keychain password again after every update. That means what runs as you on this Mac can read them the same way, as with other command line tools that keep their sign-in in the Keychain. The gateway signs in on macOS only.
+The sign-ins chatkeep gets this way, the keys you give it, and the key in the gateway's address (see below) are the only secrets chatkeep ever keeps. They are in your macOS login Keychain under the service `chatkeep-gateway`, never in a file, a log or an error, and chatkeep still never touches the Claude app's own tokens. chatkeep is not signed with a developer certificate, so it makes and reads these items through the system's `/usr/bin/security`; otherwise macOS would ask for your Keychain password again after every update. That means what runs as you on this Mac can read them the same way, as with other command line tools that keep their sign-in in the Keychain. The gateway signs in on macOS only.
+
+##### One address for every MCP client
+
+The same gateway also works as one address on this Mac, for any MCP client: Claude Code in a terminal, Cursor, and others that speak MCP over HTTP. Add your connectors once to chatkeep, and every client that has the address gets their tools.
+
+```bash
+chatkeep claude gateway address on      # makes the address and keeps it answering, from login on
+chatkeep claude gateway address         # shows it: http://127.0.0.1:47600/mcp/<key>
+claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/<key>
+```
+
+A client that takes a JSON config gets the same address, for example:
+
+```json
+{
+  "mcpServers": {
+    "chatkeep": { "url": "http://127.0.0.1:47600/mcp/<key>" }
+  }
+}
+```
+
+`address on` runs `chatkeep claude gateway serve --http` in the background (a login item, `dev.chatkeep.gateway`) and starts it again after an update of chatkeep; `address off` stops it and keeps the address. `address port PORT` picks another port when 47600 is taken. Without the background part, `chatkeep claude gateway serve --http` answers until you stop it. The background part is for macOS only.
+
+What to know about it:
+
+- The address works on this Mac only. Nothing else on your network can reach it, and a web page cannot use it, not even one open on this Mac.
+- The address holds a key. Anyone who has the whole address can use your connectors, with your sign-ins, so treat it like a password. When it leaked, `chatkeep claude gateway address new` makes a new one and the old one stops working at once; give the new one to your clients.
+- The key is kept in `~/.chatkeep/gateway/address.json`, readable by you only, and is shown only by `chatkeep claude gateway address`, never in a log or an error.
 
 What lives in an account, chatkeep cannot change. `chatkeep claude connectors todo` and `chatkeep claude plugins todo` list it per account: what to add or remove, the name and address to paste, where to click, and the page to open on claude.ai or in the desktop app. Those pages show the account that is signed in, so sign in with the account first.
 

@@ -42,8 +42,83 @@ pub enum GatewayAction {
     Install(WriteFlags),
     /// Take Chatkeep out of the Claude app's settings.
     Uninstall(WriteFlags),
-    /// The MCP server the Claude app starts, over stdin and stdout. Not for typing.
-    Serve,
+    /// The gateway as one address on this computer, for Claude Code, Cursor and other MCP
+    /// clients: show it, keep it answering in the background, or make a new one.
+    Address(AddressArgs),
+    /// The MCP server the Claude app starts, over stdin and stdout. With --http: the
+    /// gateway's address, until it is stopped.
+    Serve(ServeArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AddressArgs {
+    #[command(subcommand)]
+    pub action: Option<AddressAction>,
+}
+
+impl AddressArgs {
+    pub fn action(&self) -> AddressAction {
+        self.action.clone().unwrap_or(AddressAction::Show)
+    }
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum AddressAction {
+    /// Show the address, and whether it answers in the background. The default.
+    Show,
+    /// Keep the address answering in the background, from login on. When it runs already,
+    /// start it again, so this chatkeep takes over.
+    On(WriteFlags),
+    /// Stop answering in the background. The address is kept.
+    Off(WriteFlags),
+    /// Make a new address. The old one stops working.
+    New(WriteFlags),
+    /// Answer on another port.
+    Port(PortArgs),
+}
+
+/// A port the user may pick.
+fn port_parser() -> clap::builder::RangedI64ValueParser<u16> {
+    clap::value_parser!(u16).range(i64::from(super::address::MIN_PORT)..=65535)
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct PortArgs {
+    #[command(flatten)]
+    pub flags: WriteFlags,
+    /// The port on this computer, 1024 to 65535.
+    #[arg(value_name = "PORT", value_parser = port_parser(), value_hint = ValueHint::Other)]
+    pub port: u16,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ServeArgs {
+    /// Serve over HTTP on this computer only (127.0.0.1), at the gateway's address.
+    #[arg(long)]
+    pub http: bool,
+    /// The port for this run. Default: the one the address keeps.
+    #[arg(long, requires = "http", value_name = "PORT", value_parser = port_parser(), value_hint = ValueHint::Other)]
+    pub port: Option<u16>,
+}
+
+impl AddressAction {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Show => "address show",
+            Self::On(_) => "address on",
+            Self::Off(_) => "address off",
+            Self::New(_) => "address new",
+            Self::Port(_) => "address port",
+        }
+    }
+
+    fn write_flags(&self) -> Option<&WriteFlags> {
+        match self {
+            Self::On(flags) | Self::Off(flags) | Self::New(flags) => Some(flags),
+            Self::Port(args) => Some(&args.flags),
+            Self::Show => None,
+        }
+    }
 }
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +236,8 @@ impl GatewayAction {
             Self::Refresh(_) => "refresh",
             Self::Install(_) => "install",
             Self::Uninstall(_) => "uninstall",
-            Self::Serve => "serve",
+            Self::Address(args) => args.action().word(),
+            Self::Serve(_) => "serve",
         }
     }
 
@@ -174,7 +250,8 @@ impl GatewayAction {
             Self::Tools(args) if args.changes() => Some(&args.flags),
             Self::SignIn(args) => Some(&args.flags),
             Self::Install(flags) | Self::Uninstall(flags) => Some(flags),
-            Self::Ls | Self::Tools(_) | Self::Refresh(_) | Self::Serve => None,
+            Self::Address(args) => args.action.as_ref().and_then(AddressAction::write_flags),
+            Self::Ls | Self::Tools(_) | Self::Refresh(_) | Self::Serve(_) => None,
         }
     }
 
@@ -192,7 +269,7 @@ impl GatewayAction {
 
     /// The action as history keeps it. An address is never kept: it may hold a secret.
     pub fn history(&self) -> Vec<String> {
-        let mut words = vec![self.word().to_string()];
+        let mut words: Vec<String> = self.word().split(' ').map(str::to_string).collect();
         match self {
             Self::Add(args) => words.extend(["--name".to_string(), args.name.clone()]),
             Self::Rename(args) => {
@@ -225,7 +302,14 @@ impl GatewayAction {
                 }
             }
             Self::Refresh(args) => words.extend(args.key.clone()),
-            Self::Ls | Self::Install(_) | Self::Uninstall(_) | Self::Serve => {}
+            Self::Address(AddressArgs {
+                action: Some(AddressAction::Port(args)),
+            }) => words.push(args.port.to_string()),
+            Self::Ls
+            | Self::Install(_)
+            | Self::Uninstall(_)
+            | Self::Address(_)
+            | Self::Serve(_) => {}
         }
         words
     }

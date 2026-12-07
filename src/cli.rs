@@ -967,12 +967,11 @@ pub fn dispatch_with(cli: Cli, tools: &Tools) -> Result<()> {
     if let Command::Claude(ClaudeArgs {
         command:
             ClaudeCommand::Gateway(GatewayArgs {
-                action: Some(GatewayAction::Serve),
+                action: Some(GatewayAction::Serve(args)),
             }),
     }) = &command
     {
-        crate::claude::gateway::cmd::run_serve(&tools.gateway_runtime()?);
-        return Ok(());
+        return crate::claude::gateway::cmd::run_serve(&tools.gateway_runtime()?, args);
     }
     crate::update::notify_if_outdated();
     if matches!(command, Command::Github) {

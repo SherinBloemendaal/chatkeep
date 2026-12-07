@@ -8,9 +8,12 @@ mod common;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use chatkeep::claude::gateway::address::{self, Address};
+use chatkeep::claude::gateway::args::{AddressArgs, GatewayAction, GatewayArgs};
+use chatkeep::claude::gateway::endpoint::{self, Endpoint};
 use chatkeep::claude::gateway::secrets::{Keychain, Memory, Secret, Tokens, Unsupported};
 use chatkeep::claude::gateway::store::{Auth, Connector, State, Store};
-use chatkeep::claude::gateway::{self, Ctx, KeyInput, serve, tokens};
+use chatkeep::claude::gateway::{self, Ctx, KeyInput, serve, service, tokens};
 use chatkeep::cli::Tools;
 use chatkeep::json;
 use common::claude_home::Home;
@@ -1726,4 +1729,675 @@ fn no_secret_reaches_stdout_of_serve() {
     );
     client.close();
     assert_eq!(fx.connector(&key).state, State::SignInAgain);
+}
+
+// ---------------------------------------------------------------------------------------
+// The gateway's address: MCP over HTTP on 127.0.0.1. Every server here listens on a port
+// the system picks; the background service is the fake of the test home.
+
+struct Answer {
+    status: u16,
+    headers: BTreeMap<String, String>,
+    body: String,
+}
+
+/// One HTTP request on its own connection. `Host` is the right one unless `extra` sets it.
+fn exchange(port: u16, method: &str, path: &str, extra: &[(&str, &str)], body: &[u8]) -> Answer {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    let mut head = format!("{method} {path} HTTP/1.1\r\n");
+    if !extra
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+    {
+        head.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
+    }
+    for (name, value) in extra {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str(&format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    ));
+    stream.write_all(head.as_bytes()).unwrap();
+    let _ = stream.write_all(body);
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let status: u16 = line.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let mut headers = BTreeMap::new();
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        let header = header.trim_end();
+        if header.is_empty() {
+            break;
+        }
+        let (name, value) = header.split_once(':').unwrap();
+        headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+    }
+    let length: usize = headers
+        .get("content-length")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body).unwrap();
+    Answer {
+        status,
+        headers,
+        body: String::from_utf8_lossy(&body).into_owned(),
+    }
+}
+
+struct Http {
+    port: u16,
+    home: std::path::PathBuf,
+    handle: endpoint::Handle,
+    done: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Http {
+    fn start(fx: &Fixture) -> Http {
+        Http::with(fx, Duration::from_secs(15))
+    }
+
+    fn with(fx: &Fixture, keep_alive: Duration) -> Http {
+        let home = fx.home.rt.layout.chatkeep_home.clone();
+        Address::ensure(&home).unwrap();
+        let settings = endpoint::Settings {
+            core: serve::Settings {
+                watch: Duration::from_millis(50),
+                refresh_every: None,
+                ..serve::Settings::default()
+            },
+            keep_alive,
+        };
+        let endpoint = Endpoint::bind(fx.ctx(), 0, settings).unwrap();
+        let port = endpoint.port();
+        let handle = endpoint.handle();
+        let done = std::thread::spawn(move || endpoint.run());
+        Http {
+            port,
+            home,
+            handle,
+            done: Some(done),
+        }
+    }
+
+    fn token(&self) -> String {
+        Address::load(&self.home).unwrap().unwrap().token
+    }
+
+    fn path(&self) -> String {
+        format!("/mcp/{}", self.token())
+    }
+
+    fn post(&self, message: &Value) -> Answer {
+        exchange(
+            self.port,
+            "POST",
+            &self.path(),
+            &[("Content-Type", "application/json")],
+            message.to_string().as_bytes(),
+        )
+    }
+
+    fn request(&self, id: u64, method: &str, params: Value) -> Value {
+        let answer =
+            self.post(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        assert_eq!(answer.headers["content-type"], "application/json");
+        serde_json::from_str(&answer.body).unwrap()
+    }
+
+    fn init(&self) {
+        let answer = self.request(1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
+        assert_eq!(answer["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(
+            answer["result"]["capabilities"]["tools"]["listChanged"],
+            true
+        );
+        let quiet = self.post(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        assert_eq!(quiet.status, 202);
+        assert!(quiet.body.is_empty());
+    }
+
+    /// Open an event stream and read up to its first comment.
+    fn open_stream(&self) -> BufReader<TcpStream> {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {} HTTP/1.1\r\nHost: localhost:{}\r\nAccept: text/event-stream\r\n\r\n",
+            self.path(),
+            self.port
+        )
+        .unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("HTTP/1.1 200"), "{line}");
+        let mut content_type = String::new();
+        loop {
+            let mut header = String::new();
+            reader.read_line(&mut header).unwrap();
+            let header = header.trim_end().to_ascii_lowercase();
+            if header.is_empty() {
+                break;
+            }
+            assert!(!header.starts_with("access-control-"), "{header}");
+            if let Some(value) = header.strip_prefix("content-type:") {
+                content_type = value.trim().to_string();
+            }
+        }
+        assert_eq!(content_type, "text/event-stream");
+        let mut open = String::new();
+        reader.read_line(&mut open).unwrap();
+        assert_eq!(open.trim_end(), ": open");
+        let mut blank = String::new();
+        reader.read_line(&mut blank).unwrap();
+        assert_eq!(blank, "\n");
+        reader
+    }
+}
+
+impl Drop for Http {
+    fn drop(&mut self) {
+        self.handle.stop();
+        if let Some(done) = self.done.take() {
+            done.join().unwrap();
+        }
+    }
+}
+
+/// The next event of a stream, comments left out.
+fn next_event(reader: &mut BufReader<TcpStream>) -> Value {
+    loop {
+        let mut line = String::new();
+        let read = reader.read_line(&mut line).unwrap();
+        assert!(read > 0, "the stream ended");
+        if let Some(data) = line.trim_end().strip_prefix("data: ") {
+            return serde_json::from_str(data).unwrap();
+        }
+    }
+}
+
+fn add_docs(fx: &Fixture) {
+    fx.ok(&[
+        "claude",
+        "gateway",
+        "add",
+        "-y",
+        "--json",
+        "--name",
+        "Docs",
+        "--url",
+        &fx.fake.mcp(),
+    ]);
+}
+
+#[test]
+fn http_initializes_lists_and_calls_a_connector_for_many_clients_at_once() {
+    let fx = Fixture::new();
+    add_docs(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    assert_eq!(http.request(2, "ping", json!({}))["result"], json!({}));
+    let tools: Vec<String> = http.request(3, "tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(tools, ["docs__echo", "docs__slow", "docs__fail"]);
+    // A slow call holds up no other client.
+    let slow = {
+        let port = http.port;
+        let path = http.path();
+        std::thread::spawn(move || {
+            let answer = exchange(
+                port,
+                "POST",
+                &path,
+                &[],
+                json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "docs__slow", "arguments": {}}})
+                    .to_string()
+                    .as_bytes(),
+            );
+            (Instant::now(), answer)
+        })
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    let echo = http.request(
+        11,
+        "tools/call",
+        json!({"name": "docs__echo", "arguments": {"text": "hi"}}),
+    );
+    let echoed = Instant::now();
+    assert_eq!(echo["id"], 11);
+    assert_eq!(echo["result"]["structuredContent"], json!({"echo": "hi"}));
+    let (slow_done, slow) = slow.join().unwrap();
+    assert!(echoed < slow_done, "the quick call waits for no slow one");
+    let slow: Value = serde_json::from_str(&slow.body).unwrap();
+    assert_eq!(slow["id"], 10);
+    assert_eq!(slow["result"]["content"][0]["text"], "slow done");
+    let failed = http.request(12, "tools/call", json!({"name": "docs__fail"}));
+    assert_eq!(
+        failed["result"]["content"][0]["text"],
+        "Docs refused: boom second line"
+    );
+    let unknown = http.request(13, "resources/list", json!({}));
+    assert_eq!(unknown["error"]["code"], -32601);
+    // An answer of the client is taken like a notification.
+    let response = http.post(&json!({"jsonrpc": "2.0", "id": 5, "result": {}}));
+    assert_eq!(response.status, 202);
+    // No session is ever handed out.
+    let answer =
+        http.post(&json!({"jsonrpc": "2.0", "id": 14, "method": "initialize", "params": {}}));
+    assert!(!answer.headers.contains_key("mcp-session-id"));
+}
+
+#[test]
+fn http_refuses_a_wrong_key_a_web_page_and_a_foreign_host() {
+    let fx = Fixture::new();
+    let http = Http::start(&fx);
+    let token = http.token();
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+    let ok = exchange(http.port, "POST", &http.path(), &[], ping.as_bytes());
+    assert_eq!(ok.status, 200);
+    // A wrong or missing key looks like any other unknown path.
+    let mut wrong = token.clone();
+    wrong.replace_range(0..1, if token.starts_with('A') { "B" } else { "A" });
+    for path in [
+        format!("/mcp/{wrong}"),
+        format!("/mcp/{}", &token[..20]),
+        "/mcp/".to_string(),
+        "/mcp".to_string(),
+        "/".to_string(),
+        format!("/other/{token}"),
+    ] {
+        let answer = exchange(http.port, "POST", &path, &[], ping.as_bytes());
+        assert_eq!(answer.status, 404, "{path}");
+        assert!(answer.body.is_empty(), "{path}: {}", answer.body);
+    }
+    // A web page sends an Origin; it never gets through, not even to a preflight.
+    for method in ["POST", "GET", "OPTIONS"] {
+        let answer = exchange(
+            http.port,
+            method,
+            &http.path(),
+            &[("Origin", "https://evil.example")],
+            ping.as_bytes(),
+        );
+        assert_eq!(answer.status, 403, "{method}");
+        assert!(
+            answer
+                .headers
+                .keys()
+                .all(|name| !name.starts_with("access-control-")),
+            "{method}"
+        );
+    }
+    assert_eq!(
+        exchange(http.port, "OPTIONS", &http.path(), &[], b"").status,
+        405
+    );
+    assert_eq!(
+        exchange(http.port, "DELETE", &http.path(), &[], b"").status,
+        405
+    );
+    // A name that points at 127.0.0.1 (DNS rebinding) is refused; localhost is fine.
+    for host in [
+        "evil.example".to_string(),
+        format!("evil.example:{}", http.port),
+        "127.0.0.1".to_string(),
+        format!("127.0.0.1:{}", http.port + 1),
+    ] {
+        let answer = exchange(
+            http.port,
+            "POST",
+            &http.path(),
+            &[("Host", &host)],
+            ping.as_bytes(),
+        );
+        assert_eq!(answer.status, 403, "{host}");
+    }
+    let local = format!("localhost:{}", http.port);
+    let answer = exchange(
+        http.port,
+        "POST",
+        &http.path(),
+        &[("Host", &local)],
+        ping.as_bytes(),
+    );
+    assert_eq!(answer.status, 200);
+    // The health check says only which chatkeep answers, under the same rules.
+    let health = exchange(http.port, "GET", "/health", &[], b"");
+    assert_eq!(health.status, 200);
+    let health: Value = serde_json::from_str(&health.body).unwrap();
+    assert_eq!(
+        health,
+        json!({"name": "chatkeep", "version": env!("CARGO_PKG_VERSION")})
+    );
+    assert_eq!(
+        exchange(
+            http.port,
+            "GET",
+            "/health",
+            &[("Origin", "https://evil.example")],
+            b""
+        )
+        .status,
+        403
+    );
+    assert_eq!(
+        exchange(
+            http.port,
+            "GET",
+            "/health",
+            &[("Host", "evil.example")],
+            b""
+        )
+        .status,
+        403
+    );
+    assert_eq!(
+        service::version_at(http.port).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn http_refuses_an_unknown_protocol_version_a_batch_and_a_large_body() {
+    let fx = Fixture::new();
+    let http = Http::start(&fx);
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+    let old = exchange(
+        http.port,
+        "POST",
+        &http.path(),
+        &[("MCP-Protocol-Version", "1999-01-01")],
+        ping.as_bytes(),
+    );
+    assert_eq!(old.status, 400);
+    let known = exchange(
+        http.port,
+        "POST",
+        &http.path(),
+        &[("MCP-Protocol-Version", "2025-06-18")],
+        ping.as_bytes(),
+    );
+    assert_eq!(known.status, 200);
+    let batch = exchange(http.port, "POST", &http.path(), &[], b"[1, 2]");
+    assert_eq!(batch.status, 400);
+    let batch: Value = serde_json::from_str(&batch.body).unwrap();
+    assert_eq!(batch["error"]["code"], -32600);
+    let garbage = exchange(http.port, "POST", &http.path(), &[], b"not json");
+    assert_eq!(garbage.status, 400);
+    let garbage: Value = serde_json::from_str(&garbage.body).unwrap();
+    assert_eq!(garbage["error"]["code"], -32700);
+    let large = vec![b' '; endpoint::MAX_BODY + 1];
+    assert_eq!(
+        exchange(http.port, "POST", &http.path(), &[], &large).status,
+        413
+    );
+    // A stream is only for a client that takes one.
+    assert_eq!(
+        exchange(http.port, "GET", &http.path(), &[], b"").status,
+        406
+    );
+}
+
+#[test]
+fn http_event_stream_tells_every_open_stream_when_the_tools_change() {
+    let fx = Fixture::new();
+    add_docs(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    let mut one = http.open_stream();
+    let mut two = http.open_stream();
+    wait_until("two streams open", || http.handle.streams() == 2);
+    fx.ok(&[
+        "claude", "gateway", "tools", "-y", "--json", "docs", "--off", "slow",
+    ]);
+    for stream in [&mut one, &mut two] {
+        assert_eq!(
+            next_event(stream),
+            json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        );
+    }
+    let tools = http.request(2, "tools/list", json!({}));
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn http_drops_a_stream_whose_client_is_gone() {
+    let fx = Fixture::new();
+    let http = Http::with(&fx, Duration::from_millis(50));
+    let mut stream = http.open_stream();
+    // Comments keep it alive meanwhile.
+    let mut line = String::new();
+    stream.read_line(&mut line).unwrap();
+    assert_eq!(line.trim_end(), ": keep-alive");
+    assert_eq!(http.handle.streams(), 1);
+    drop(stream);
+    wait_until("the stream is dropped", || http.handle.streams() == 0);
+}
+
+#[test]
+fn http_serve_says_plainly_that_its_port_is_taken() {
+    let fx = Fixture::new();
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let Err(err) = Endpoint::bind(fx.ctx(), port, endpoint::Settings::default()) else {
+        panic!("the port was free");
+    };
+    let reasoned = err.downcast_ref::<chatkeep::ui::Reasoned>().unwrap();
+    assert_eq!(reasoned.reason, "port_taken");
+    assert!(reasoned.message.contains(&port.to_string()));
+    // The command on its own: it makes the address, then stops at the port.
+    let cli = <chatkeep::cli::Cli as clap::Parser>::try_parse_from([
+        "chatkeep",
+        "claude",
+        "gateway",
+        "serve",
+        "--http",
+        "--port",
+        &port.to_string(),
+    ])
+    .unwrap();
+    let tools = Tools::new(None, Some(fx.home.rt.clone()));
+    let err = chatkeep::cli::dispatch_with(cli, &tools).unwrap_err();
+    let token = Address::load(&fx.home.rt.layout.chatkeep_home)
+        .unwrap()
+        .unwrap()
+        .token;
+    let shown = format!("{err:#}");
+    assert!(shown.contains("in use"), "{shown}");
+    assert!(!shown.contains(&token));
+    // --port belongs to --http.
+    assert!(
+        <chatkeep::cli::Cli as clap::Parser>::try_parse_from([
+            "chatkeep", "claude", "gateway", "serve", "--port", "48000"
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn http_a_new_address_works_at_once_and_the_old_one_stops() {
+    let fx = Fixture::new();
+    let http = Http::start(&fx);
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+    let old = http.path();
+    assert_eq!(
+        exchange(http.port, "POST", &old, &[], ping.as_bytes()).status,
+        200
+    );
+    fx.ok(&["claude", "gateway", "address", "new", "-y", "--json"]);
+    let new = http.path();
+    assert_ne!(new, old);
+    assert_eq!(
+        exchange(http.port, "POST", &old, &[], ping.as_bytes()).status,
+        404
+    );
+    assert_eq!(
+        exchange(http.port, "POST", &new, &[], ping.as_bytes()).status,
+        200
+    );
+}
+
+#[test]
+fn address_commands_keep_the_settings_and_the_service_in_a_temp_home() {
+    let fx = Fixture::new();
+    let home = fx.home.rt.layout.chatkeep_home.clone();
+    let service = fx.home.service.clone();
+    let shown = fx.ok(&["claude", "gateway", "address", "--json"]);
+    assert_eq!(shown["address"], Value::Null);
+    assert_eq!(shown["claude_code_command"], Value::Null);
+    assert_eq!(shown["service"]["installed"], false);
+    assert_eq!(shown["service"]["label"], "dev.chatkeep.gateway");
+    // Writes need a yes or a dry run.
+    let (body, code) = fx.json(&["claude", "gateway", "address", "on", "--json"]);
+    assert_eq!(code, 1);
+    assert_eq!(body["error"]["kind"], "needs_confirmation");
+    // A dry run makes and starts nothing.
+    let dry = fx.ok(&["claude", "gateway", "address", "on", "-n", "--json"]);
+    assert_eq!(dry["title"], "Gateway address on");
+    assert_eq!(dry["applied"][0], "make the gateway address, on port 47600");
+    assert!(!address::path(&home).exists());
+    assert_eq!(service.get().starts, 0);
+    let on = fx.ok(&["claude", "gateway", "address", "on", "-y", "--json"]);
+    assert_eq!(on["warnings"], json!([]), "{on}");
+    let kept = Address::load(&home).unwrap().unwrap();
+    assert_eq!(kept.port, 47600);
+    assert_eq!(kept.token.len(), 43);
+    let mode = fs::metadata(address::path(&home)).unwrap().permissions();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode) & 0o777,
+        0o600
+    );
+    assert_eq!(service.get().starts, 1);
+    assert_eq!(on["service"]["running"], true);
+    assert_eq!(on["service"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(on["address"]["port"], 47600);
+    // Only show gives the key.
+    assert!(!on.to_string().contains(&kept.token));
+    let shown = fx.ok(&["claude", "gateway", "address", "show", "--json"]);
+    assert_eq!(shown["address"]["url"], kept.url());
+    assert_eq!(
+        shown["claude_code_command"],
+        format!("claude mcp add --transport http chatkeep {}", kept.url())
+    );
+    assert_eq!(shown["service"]["installed"], true);
+    // On again: started again, so a newer chatkeep takes over; the key stays.
+    let again = fx.ok(&["claude", "gateway", "address", "on", "-y", "--json"]);
+    assert!(
+        again["applied"][0].as_str().unwrap().contains("again"),
+        "{again}"
+    );
+    assert_eq!(service.get().starts, 2);
+    assert_eq!(Address::load(&home).unwrap().unwrap(), kept);
+    // A new key: a dry run keeps the old one.
+    fx.ok(&["claude", "gateway", "address", "new", "-n", "--json"]);
+    assert_eq!(Address::load(&home).unwrap().unwrap(), kept);
+    let renewed = fx.ok(&["claude", "gateway", "address", "new", "-y", "--json"]);
+    let fresh = Address::load(&home).unwrap().unwrap();
+    assert_ne!(fresh.token, kept.token);
+    assert_eq!(fresh.port, kept.port);
+    assert_eq!(service.get().starts, 3, "on: started again");
+    assert!(!renewed.to_string().contains(&fresh.token));
+    assert!(!renewed.to_string().contains(&kept.token));
+    // Another port; one that another program uses is refused.
+    let port = fx.ok(&[
+        "claude", "gateway", "address", "port", "48123", "-y", "--json",
+    ]);
+    assert_eq!(port["address"]["port"], 48123);
+    assert_eq!(Address::load(&home).unwrap().unwrap().token, fresh.token);
+    assert_eq!(service.get().starts, 4);
+    let same = fx.ok(&[
+        "claude", "gateway", "address", "port", "48123", "-y", "--json",
+    ]);
+    assert_eq!(
+        same["skipped"][0],
+        "the gateway address uses port 48123 already"
+    );
+    service.with(|state| state.taken.push(48124));
+    assert_eq!(
+        fx.reason(&[
+            "claude", "gateway", "address", "port", "48124", "-y", "--json"
+        ]),
+        "port_taken"
+    );
+    let (body, code) = fx.json(&["claude", "gateway", "address", "port", "80", "-y", "--json"]);
+    assert_eq!(code, 2, "{body}");
+    // Off stops it; the address stays.
+    let off = fx.ok(&["claude", "gateway", "address", "off", "-y", "--json"]);
+    assert_eq!(off["service"]["installed"], false);
+    assert_eq!(service.get().stops, 1);
+    assert!(address::path(&home).exists());
+    let off = fx.ok(&["claude", "gateway", "address", "off", "-y", "--json"]);
+    assert_eq!(
+        off["skipped"][0],
+        "the gateway address was not on in the background"
+    );
+    // The history keeps what was done, never the key.
+    let history = fs::read_to_string(fx.home.rt.layout.history_file()).unwrap();
+    assert!(history.contains("address"), "{history}");
+    assert!(!history.contains(&fresh.token));
+}
+
+#[test]
+fn address_on_refuses_a_port_another_program_uses() {
+    let fx = Fixture::new();
+    fx.home.service.with(|state| state.taken.push(47600));
+    assert_eq!(
+        fx.reason(&["claude", "gateway", "address", "on", "-y", "--json"]),
+        "port_taken"
+    );
+    assert!(!address::path(&fx.home.rt.layout.chatkeep_home).exists());
+    assert_eq!(fx.home.service.get().starts, 0);
+    // A damaged file is mended by a new address.
+    let home = fx.home.rt.layout.chatkeep_home.clone();
+    fs::create_dir_all(address::path(&home).parent().unwrap()).unwrap();
+    fs::write(address::path(&home), "{").unwrap();
+    assert_eq!(
+        fx.reason(&["claude", "gateway", "address", "--json"]),
+        "address_unreadable"
+    );
+    fx.ok(&["claude", "gateway", "address", "new", "-y", "--json"]);
+    assert!(Address::load(&home).unwrap().is_some());
+}
+
+#[test]
+fn address_show_in_a_terminal_gives_the_address_and_how_to_add_it() {
+    let fx = Fixture::new();
+    let show = || {
+        let args = GatewayArgs {
+            action: Some(GatewayAction::Address(AddressArgs { action: None })),
+        };
+        match gateway::cmd::gateway(&fx.home.rt, args).unwrap() {
+            chatkeep::cli::Outcome::Text { text, .. } => text,
+            _ => panic!("no text"),
+        }
+    };
+    assert!(show().contains("No address yet"));
+    fx.ok(&["claude", "gateway", "address", "on", "-y", "--json"]);
+    let kept = Address::load(&fx.home.rt.layout.chatkeep_home)
+        .unwrap()
+        .unwrap();
+    let text = show();
+    assert!(text.contains(&kept.url()), "{text}");
+    assert!(
+        text.contains(&format!(
+            "claude mcp add --transport http chatkeep {}",
+            kept.url()
+        )),
+        "{text}"
+    );
+    assert!(text.contains("On: it answers in the background"), "{text}");
 }

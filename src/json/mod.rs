@@ -514,7 +514,7 @@ fn check(command: &Command) -> Option<Refusal> {
         }) => return Some(unsupported(&name)),
         Command::Claude(cli::ClaudeArgs {
             command: ClaudeCommand::Gateway(args),
-        }) if matches!(args.action, Some(GatewayAction::Serve)) => {
+        }) if matches!(args.action, Some(GatewayAction::Serve(_))) => {
             return Some(unsupported(&name));
         }
         _ => {}

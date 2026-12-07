@@ -7,9 +7,11 @@ use serde_json::{Value, json};
 use super::shape;
 use crate::claude;
 use crate::claude::connectors::address;
-use crate::claude::gateway::args::{GatewayAction, GatewayArgs};
+use crate::claude::gateway::args::{AddressAction, GatewayAction, GatewayArgs};
 use crate::claude::gateway::cmd::NEXT_STEP;
+use crate::claude::gateway::local::{self, Status};
 use crate::claude::gateway::ops::{self, Overview};
+use crate::claude::gateway::service;
 use crate::claude::gateway::store::{self, Connector};
 use crate::claude::gateway::{app, names};
 use crate::engine::Report;
@@ -237,6 +239,54 @@ pub fn gateway(rt: &claude::Runtime, args: GatewayArgs) -> Result<Value> {
                 }),
             ))
         }
-        GatewayAction::Serve => anyhow::bail!("gateway serve has no JSON output"),
+        GatewayAction::Address(args) => address(rt, args.action()),
+        GatewayAction::Serve(_) => anyhow::bail!("gateway serve has no JSON output"),
     }
+}
+
+/// The address and its background service. Only `show` gives the whole address: the writes
+/// leave the key out.
+fn address_status(status: &Status, whole: bool) -> Value {
+    let service = &status.service;
+    let address = status.address.as_ref();
+    let mut fields = json!({
+        "settings_path": shape::path(&status.settings_path),
+        "address": address.map(|address| {
+            let mut shown = json!({
+                "port": address.port,
+                "made_at": shape::rfc3339(&address.made_at),
+            });
+            if whole {
+                shown["url"] = json!(address.url());
+            }
+            shown
+        }),
+        "service": {
+            "label": service::LABEL,
+            "available": service.available,
+            "agent_path": service.agent_path.as_deref().map(shape::path),
+            "installed": service.installed,
+            "running": service.running,
+            "version": service.version,
+            "this_version": env!("CARGO_PKG_VERSION"),
+        },
+    });
+    if whole {
+        fields["claude_code_command"] = json!(address.map(local::claude_code_command));
+    }
+    fields
+}
+
+fn address(rt: &claude::Runtime, action: AddressAction) -> Result<Value> {
+    let (title, report) = match action {
+        AddressAction::Show => return Ok(address_status(&Status::load(rt)?, true)),
+        AddressAction::On(_) => ("Gateway address on", local::on(rt)?),
+        AddressAction::Off(_) => ("Gateway address off", local::off(rt)?),
+        AddressAction::New(_) => ("Gateway address new", local::renew(rt)?),
+        AddressAction::Port(args) => ("Gateway address port", local::port(rt, args.port)?),
+    };
+    Ok(with(
+        shape::report(title, &report),
+        address_status(&Status::load(rt)?, false),
+    ))
 }

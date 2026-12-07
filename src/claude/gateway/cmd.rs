@@ -3,7 +3,10 @@
 use anyhow::Result;
 use std::time::SystemTime;
 
-use super::args::{GatewayAction, GatewayArgs};
+use super::address::{self, Address};
+use super::args::{AddressAction, GatewayAction, GatewayArgs, ServeArgs};
+use super::endpoint::{self, Endpoint};
+use super::local::{self, Status};
 use super::ops::{self, Overview};
 use super::refresh::Refreshed;
 use super::store::{Auth, Connector, State, Store};
@@ -126,25 +129,153 @@ pub fn gateway(rt: &Runtime, args: GatewayArgs) -> Result<Outcome> {
             let changed = app::uninstall(&rt.layout, &rt.layout.chatkeep_home, rt.dry_run)?;
             Ok(finished(rt, "Gateway uninstall", changed.report))
         }
-        GatewayAction::Serve => {
-            run_serve(rt);
+        GatewayAction::Address(args) => address_command(rt, args.action()),
+        GatewayAction::Serve(args) => {
+            run_serve(rt, &args)?;
             Ok(Outcome::Standalone)
         }
     }
+}
+
+/// What to do with the address once it changed.
+const SHOW_ADDRESS: &str =
+    "chatkeep claude gateway address shows the address to give your MCP client.";
+const SHOW_NEW_ADDRESS: &str = "chatkeep claude gateway address shows the new address: give it to every client that used the old one.";
+
+fn address_command(rt: &Runtime, action: AddressAction) -> Result<Outcome> {
+    let hint = |line: &str| {
+        if !rt.dry_run && !rt.quiet {
+            ui::hint(line);
+        }
+    };
+    match action {
+        AddressAction::Show => Ok(text(address_text(Theme::stdout(), &Status::load(rt)?))),
+        AddressAction::On(_) => {
+            confirm(
+                rt,
+                "Keep the gateway address answering in the background, from login on?",
+            )?;
+            let report = local::on(rt)?;
+            hint(SHOW_ADDRESS);
+            Ok(finished(rt, "Gateway address on", report))
+        }
+        AddressAction::Off(_) => {
+            confirm(rt, "Stop the gateway address in the background?")?;
+            Ok(finished(rt, "Gateway address off", local::off(rt)?))
+        }
+        AddressAction::New(_) => {
+            confirm(
+                rt,
+                "Make a new address? Every client that uses the old one stops working until it gets the new one.",
+            )?;
+            let report = local::renew(rt)?;
+            hint(SHOW_NEW_ADDRESS);
+            Ok(finished(rt, "Gateway address new", report))
+        }
+        AddressAction::Port(args) => {
+            let report = local::port(rt, args.port)?;
+            if !report.applied.is_empty() {
+                hint(SHOW_NEW_ADDRESS);
+            }
+            Ok(finished(rt, "Gateway address port", report))
+        }
+    }
+}
+
+/// One line on the background service.
+fn service_line(status: &Status) -> String {
+    let service = &status.service;
+    let port = status
+        .address
+        .as_ref()
+        .map_or(address::DEFAULT_PORT, |a| a.port);
+    match (service.installed, service.running, &service.version) {
+        (true, true, Some(version)) => {
+            format!("On: it answers in the background (chatkeep {version}).")
+        }
+        (true, true, None) => format!(
+            "On, but nothing answers on port {port}: another program may use it. chatkeep claude gateway address port PORT picks another one."
+        ),
+        (true, false, _) => "Installed, but not running: chatkeep claude gateway address on starts it again.".to_string(),
+        (false, _, Some(version)) => format!(
+            "It answers now (chatkeep {version}), but not in the background: chatkeep claude gateway address on keeps it answering."
+        ),
+        (false, _, None) if service.available => {
+            "Off: chatkeep claude gateway address on keeps it answering in the background.".to_string()
+        }
+        (false, _, None) => {
+            "Not running. In the background it is not available on this system: run chatkeep claude gateway serve --http yourself.".to_string()
+        }
+    }
+}
+
+fn address_text(theme: Theme, status: &Status) -> String {
+    let mut out = ui::section_line(theme, "Gateway address");
+    out.push('\n');
+    let Some(address) = &status.address else {
+        out.push_str(&ui::info_line(
+            theme,
+            "No address yet: chatkeep claude gateway address on makes one and keeps it answering in the background.",
+        ));
+        out.push('\n');
+        return out;
+    };
+    out.push_str(&format!("  {}\n", theme.bold(address.url())));
+    out.push_str(&ui::info_line(theme, &service_line(status)));
+    out.push('\n');
+    if let Some(version) = &status.service.version
+        && version != env!("CARGO_PKG_VERSION")
+        && status.service.installed
+    {
+        out.push_str(&ui::warn_line(
+            theme,
+            &format!(
+                "The background service runs chatkeep {version}, this is {}: chatkeep claude gateway address on starts this one.",
+                env!("CARGO_PKG_VERSION")
+            ),
+        ));
+        out.push('\n');
+    }
+    out.push_str(&ui::hint_line(
+        theme,
+        &format!("Claude Code: {}", local::claude_code_command(address)),
+    ));
+    out.push('\n');
+    out.push_str(&ui::hint_line(
+        theme,
+        "Anyone who has this address can use your connectors: keep it to yourself. chatkeep claude gateway address new makes a new one.",
+    ));
+    out.push('\n');
+    out
 }
 
 /// What the user does after the settings of the app changed.
 pub const NEXT_STEP: &str =
     "Quit the Claude app and open it again: it reads its settings when it starts.";
 
-/// Serve MCP on this process's stdin and stdout.
-pub fn run_serve(rt: &Runtime) {
-    serve::serve(
-        Ctx::of(rt),
-        std::io::stdin().lock(),
-        std::io::stdout(),
-        serve::Settings::default(),
+/// Serve MCP on this process's stdin and stdout, or with `--http` at the gateway's address
+/// until the process is stopped.
+pub fn run_serve(rt: &Runtime, args: &ServeArgs) -> Result<()> {
+    let ctx = Ctx::of(rt);
+    if !args.http {
+        serve::serve(
+            ctx,
+            std::io::stdin().lock(),
+            std::io::stdout(),
+            serve::Settings::default(),
+        );
+        return Ok(());
+    }
+    let settings = Address::ensure(&ctx.home)?;
+    let port = args.port.unwrap_or(settings.port);
+    let endpoint = Endpoint::bind(ctx, port, endpoint::Settings::default())?;
+    // The key stays out of this line: it may end up in a log.
+    eprintln!(
+        "chatkeep: the gateway answers on {}. chatkeep claude gateway address shows the whole address.",
+        address::base(endpoint.port())
     );
+    endpoint.run();
+    Ok(())
 }
 
 fn sign_in_words(connector: &Connector) -> &'static str {

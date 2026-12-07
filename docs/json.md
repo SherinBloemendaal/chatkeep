@@ -158,6 +158,8 @@ as the plain `failed` it also is.
 | `claude gateway install`, `uninstall`                 | `no_desktop_app`       | The Claude desktop app was not found on this computer.                                                                                                                                                                |
 | `claude gateway install`, `uninstall`                 | `config_unreadable`    | The app's `claude_desktop_config.json` is no valid JSON, or not an object, or its `mcpServers` is not one. Nothing changed.                                                                                           |
 | `claude gateway sign-in`, `set-key`, `sign-out`       | `keychain_unavailable` | This system has no Keychain chatkeep uses: every system but macOS. A Keychain that refuses on a Mac is a plain `failed`.                                                                                              |
+| `claude gateway address on`, `port`                   | `port_taken`           | Another program uses that port of this computer. Pick another one with `address port PORT`. Nothing changed.                                                                                                          |
+| `claude gateway address`, `on`, `port`                | `address_unreadable`   | `gateway/address.json` is not an address chatkeep can read. `address new` makes a new one.                                                                                                                            |
 
 ```json
 {
@@ -191,6 +193,8 @@ as the plain `failed` it also is.
 `claude gateway remove`, `claude gateway on`, `claude gateway off`, `claude gateway tools`,
 `claude gateway sign-in`, `claude gateway set-key`, `claude gateway sign-out`,
 `claude gateway refresh`, `claude gateway install`, `claude gateway uninstall`,
+`claude gateway address show` (also for `claude gateway address`), `claude gateway address on`,
+`claude gateway address off`, `claude gateway address new`, `claude gateway address port`,
 `claude gateway serve` (only in an `unsupported_in_json` error), and `version`.
 
 ## Values
@@ -2532,6 +2536,143 @@ With `KEY`, a connector that is not `ready`, or that fails, fails the command wi
 instead. A connector that fails is also written down in its `last_error`; one whose sign-in could
 not be renewed gets `state` `sign_in_again` and leaves the list Claude gets.
 
+### `claude gateway address`
+
+`chatkeep claude gateway address --json` (also `claude gateway address show`)
+
+The gateway as one address on this computer, for MCP clients other than the Claude app: Claude
+Code in a terminal, Cursor and others that speak MCP over HTTP. `chatkeep claude gateway serve
+--http` answers there (see [serve](#claude-gateway-serve)); the launch agent
+`dev.chatkeep.gateway` keeps it answering from login on (macOS only). The address is
+`http://127.0.0.1:PORT/mcp/KEY`: the key is 32 random bytes in base64url, made once, kept in
+`gateway/address.json` in chatkeep's home (mode 600) and nowhere else. Anyone who has the whole
+address can use the user's connectors. This command is the only one that gives it; the writes
+below leave it out.
+
+It reads `gateway/address.json` and asks launchd whether the agent is installed and running.
+When there is an address, it asks `GET /health` on its port which chatkeep answers there. It
+writes nothing and makes no address.
+
+`data`:
+
+| Field                 | Type           | Meaning                                                                                                                                  |
+| --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `settings_path`       | string         | `gateway/address.json` in chatkeep's home.                                                                                               |
+| `address`             | object or null | `null` when there is no address yet. Else `url` (the whole address, key and all), `port` (int), `made_at` (time: when the key was made). |
+| `service`             | object         | The background service, see [Gateway service](#gateway-service).                                                                         |
+| `claude_code_command` | string or null | The command that adds the address to Claude Code: `claude mcp add --transport http chatkeep URL`. `null` without an address.             |
+
+#### Gateway service
+
+| Field          | Type           | Meaning                                                                                                                                                                                            |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`        | string         | Always `dev.chatkeep.gateway`.                                                                                                                                                                     |
+| `available`    | bool           | Whether this system can run it in the background: `true` on macOS.                                                                                                                                 |
+| `agent_path`   | string or null | Its launch agent file; `null` where it is not available.                                                                                                                                           |
+| `installed`    | bool           | Whether that file is there.                                                                                                                                                                        |
+| `running`      | bool           | Whether launchd has it loaded.                                                                                                                                                                     |
+| `version`      | string or null | The chatkeep version that answers `GET /health` on the address's port; `null` when nothing (or something other than chatkeep) answers there. It also answers for a `serve --http` started by hand. |
+| `this_version` | string         | The version of the chatkeep that ran this command. When `version` differs, `address on` makes this one take over.                                                                                  |
+
+```json
+{
+  "ok": true,
+  "command": "claude gateway address show",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
+        "address": {
+          "port": 47600,
+          "made_at": "2026-12-07T10:00:00Z",
+          "url": "http://127.0.0.1:47600/mcp/3q2-7wFh0dZxVb9kL1sYcN4uE6tJ8aRmPoQiW5zXyA0"
+        },
+        "service": {
+          "label": "dev.chatkeep.gateway",
+          "available": true,
+          "agent_path": "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
+          "installed": true,
+          "running": true,
+          "version": "1.8.0",
+          "this_version": "1.8.0"
+        },
+        "claude_code_command": "claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/3q2-7wFh0dZxVb9kL1sYcN4uE6tJ8aRmPoQiW5zXyA0"
+      }
+    }
+  ]
+}
+```
+
+#### The address writes
+
+```
+chatkeep claude gateway address on   --json (-n | -y)
+chatkeep claude gateway address off  --json (-n | -y)
+chatkeep claude gateway address new  --json (-n | -y)
+chatkeep claude gateway address port --json (-n | -y) PORT
+```
+
+- **`on`** makes the address when there is none (port 47600), then installs the launch agent
+  (`RunAtLoad`, `KeepAlive`) that runs this chatkeep with `claude gateway serve --http`, and
+  starts it. When it is installed already it is started again, so this chatkeep takes over after
+  an update. It then waits up to 5 seconds for `GET /health` to answer; when nothing does,
+  `warnings` says so (the agent stays installed). A port that another program uses fails with
+  `port_taken` before anything changes. On a system other than macOS it fails (`failed`, no
+  reason).
+- **`off`** stops the agent and removes its file. The address stays. When it was not on, the line
+  is in `skipped`.
+- **`new`** makes a new key: the old address stops working at once, also in a `serve --http`
+  that runs. A file that cannot be read is replaced too. When the agent is installed, it is
+  started again.
+- **`port`** keeps the key and changes the port (1024 to 65535); without an address yet it makes
+  one on that port. A port another program uses fails with `port_taken`; the same port is a line
+  in `skipped`. When the agent is installed, it is started again.
+
+A dry run writes, installs and starts nothing. Every one of them is kept in chatkeep's history
+when it is no dry run, never with the key. No report line holds the key.
+
+`data` is the [Report](#report) plus `settings_path`, `address` and `service` as in
+[`claude gateway address`](#claude-gateway-address), as they are afterwards (in a dry run: as
+they are now), except that `address` has no `url` and there is no `claude_code_command`.
+Titles: `Gateway address on`, `Gateway address off`, `Gateway address new`,
+`Gateway address port`.
+
+```json
+{
+  "ok": true,
+  "command": "claude gateway address on",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "title": "Gateway address on",
+        "warnings": [],
+        "skipped": [],
+        "applied": [
+          "make the gateway address, on port 47600",
+          "keep the gateway address answering in the background, from login on (~/Library/LaunchAgents/dev.chatkeep.gateway.plist)"
+        ],
+        "rewritten_keys": [],
+        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
+        "address": { "port": 47600, "made_at": "2026-12-07T10:00:00Z" },
+        "service": {
+          "label": "dev.chatkeep.gateway",
+          "available": true,
+          "agent_path": "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
+          "installed": true,
+          "running": true,
+          "version": "1.8.0",
+          "this_version": "1.8.0"
+        }
+      }
+    }
+  ]
+}
+```
+
 ### `--version`
 
 `chatkeep --json --version`
@@ -2637,6 +2778,7 @@ Example (`chatkeep mv -n --json --profile default ~/projects/auth /tmp/new`):
 | `claude connectors make-local`, `claude connectors remove-local`                                                                                                   | `claude`             | Report plus fields, see [there](#claude-connectors-make-local)                    |
 | `claude plugins make-local`, `claude plugins remove-local`                                                                                                         | `claude`             | Report plus fields, see [there](#claude-plugins-make-local)                       |
 | `claude gateway` writes                                                                                                                                            | `claude`             | Report plus fields, see [there](#claude-gateway-add-and-the-other-gateway-writes) |
+| `claude gateway address on`, `off`, `new`, `port`                                                                                                                  | `claude`             | Report plus fields, see [there](#the-address-writes)                              |
 | `queue rm`, `queue clear`, `queue retry`                                                                                                                           | `null`               | Report: one `applied` line per entry, `"<verb> <id> <command>"`                   |
 | `queue execute`                                                                                                                                                    | `null`               | Report plus `entries`, see [queue execute](#queue-execute)                        |
 
@@ -2924,6 +3066,28 @@ it is afterwards (in a dry run: as it would be). Titles: `Gateway add`, `Gateway
 contacting a server or the Keychain, and sends `notifications/tools/list_changed` when that list
 changes on disk. `tools/call` goes to the connector's server on its own thread; a failure comes
 back as a tool result with `isError` and one plain sentence. Results are passed on unchanged.
+
+`chatkeep claude gateway serve --http [--port PORT]` is the same server at the gateway's
+[address](#claude-gateway-address), until it is stopped; it makes the address first when there is
+none. `--port` changes the port for this run only. It listens on 127.0.0.1 only, and speaks MCP
+Streamable HTTP without sessions (no `Mcp-Session-Id`):
+
+- `POST /mcp/KEY` with one JSON-RPC message (at most 4 MiB, else 413). A request gets its answer
+  as `application/json` (200), a `tools/call` when the connector answered. A notification or an
+  answer of the client gets 202 without a body. A batch (a JSON array) or a message that is not
+  JSON gets 400 with the same JSON-RPC error stdio gives.
+- `GET /mcp/KEY` with `Accept: text/event-stream` opens an event stream that stays open: it
+  carries `notifications/tools/list_changed` to every open stream when the tools change, and a
+  comment line now and then. Without that `Accept`: 406.
+- `DELETE`, `OPTIONS` and every other method: 405. `GET /health` answers
+  `{"name": "chatkeep", "version": "..."}` without the key.
+- A wrong or missing key, and every other path: 404, without a body.
+- A request with an `Origin` header (a web page): 403. No CORS header is ever sent.
+- A `Host` other than `127.0.0.1:PORT` or `localhost:PORT`: 403.
+- An `MCP-Protocol-Version` header that is not one of the versions the server speaks: 400.
+
+A port that another program uses makes it fail at once with `port_taken`. The line it writes to
+stderr names the port, never the key.
 
 ### `split`
 

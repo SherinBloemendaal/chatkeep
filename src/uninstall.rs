@@ -5,6 +5,7 @@ use comfy_table::{Attribute, Color};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::claude::gateway::service::Service;
 use crate::cli::UninstallArgs;
 use crate::engine::index::{self, Holder};
 use crate::ui::{self, Theme};
@@ -22,6 +23,16 @@ pub fn run(args: &UninstallArgs) -> Result<()> {
         }
     } else if crate::claude::autosync::disable()? {
         ui::ok("Stopped and removed the background sync.");
+    }
+    // So does the gateway's address in the background. Only an agent file in this home's
+    // LaunchAgents counts: a run with another HOME, as in a test, leaves launchd alone.
+    let gateway = crate::claude::gateway::service::System;
+    if gateway.installed()? {
+        if args.dry_run {
+            ui::info("The gateway address in the background would be stopped and removed.");
+        } else if gateway.stop()? {
+            ui::ok("Stopped and removed the gateway address in the background.");
+        }
     }
     Ok(())
 }

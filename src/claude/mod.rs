@@ -12,6 +12,7 @@ pub mod environments;
 pub mod gateway;
 pub mod identity;
 pub mod index;
+pub mod launchd;
 pub mod live;
 pub mod ops;
 pub mod slug;

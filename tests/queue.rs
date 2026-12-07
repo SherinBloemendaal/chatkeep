@@ -116,7 +116,14 @@ fn unguarded_sample(leaf: &[&str]) -> Option<Vec<String>> {
         ["claude", "gateway", "refresh"] => &["claude", "gateway", "refresh"],
         ["claude", "gateway", "install"] => &["claude", "gateway", "install"],
         ["claude", "gateway", "uninstall"] => &["claude", "gateway", "uninstall"],
-        ["claude", "gateway", "serve"] => &["claude", "gateway", "serve"],
+        ["claude", "gateway", "address", "show"] => &["claude", "gateway", "address", "show"],
+        ["claude", "gateway", "address", "on"] => &["claude", "gateway", "address", "on"],
+        ["claude", "gateway", "address", "off"] => &["claude", "gateway", "address", "off"],
+        ["claude", "gateway", "address", "new"] => &["claude", "gateway", "address", "new"],
+        ["claude", "gateway", "address", "port"] => {
+            &["claude", "gateway", "address", "port", "48000"]
+        }
+        ["claude", "gateway", "serve"] => &["claude", "gateway", "serve", "--http"],
         ["claude", "plugins", "ls"] => &["claude", "plugins", "ls"],
         ["claude", "plugins", "make-local"] => &["claude", "plugins", "make-local", "spark"],
         ["claude", "plugins", "remove-local"] => &["claude", "plugins", "remove-local", "spark"],

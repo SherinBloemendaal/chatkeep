@@ -8,11 +8,18 @@
 //! and the keys the user gave it, in the macOS login Keychain under chatkeep's own
 //! service name. It never reads the Claude app's tokens, cookies or Keychain entries; what
 //! `connectors` says about those stays true. The list of connectors holds no secret.
+//!
+//! The same gateway also answers as one address on this computer (`serve --http`), for MCP
+//! clients other than the app: Claude Code in a terminal, Cursor and the like. That address
+//! holds a key of its own, kept in `gateway/address.json` (see [`address`]).
 
+pub mod address;
 pub mod app;
 pub mod args;
 pub mod cmd;
+pub mod endpoint;
 pub mod http;
+pub mod local;
 pub mod lock;
 pub mod mcp;
 pub mod names;
@@ -21,6 +28,7 @@ pub mod ops;
 pub mod refresh;
 pub mod secrets;
 pub mod serve;
+pub mod service;
 pub mod signin;
 pub mod store;
 pub mod tokens;
@@ -31,6 +39,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use secrets::Keychain;
+use service::Service;
 
 /// What the gateway's work needs from a run: chatkeep's home and where secrets are kept.
 #[derive(Clone)]
@@ -55,6 +64,8 @@ pub struct Hooks {
     pub keychain: Arc<dyn Keychain>,
     pub browser: Arc<dyn Browser>,
     pub input: Arc<dyn KeyInput>,
+    /// What keeps the address answering in the background.
+    pub service: Arc<dyn Service>,
 }
 
 impl Hooks {
@@ -63,6 +74,7 @@ impl Hooks {
             keychain: secrets::system(home),
             browser: Arc::new(SystemBrowser),
             input: Arc::new(Stdin),
+            service: Arc::new(service::System),
         }
     }
 }

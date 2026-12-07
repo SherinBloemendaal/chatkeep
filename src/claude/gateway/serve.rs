@@ -2,6 +2,10 @@
 //! `initialize` and `tools/list` at once, from the store: neither waits for a server or for
 //! the Keychain, because the app gives up on a server that is slow to start. Calls run side
 //! by side, each on its own thread. Nothing but protocol messages goes to stdout.
+//!
+//! The protocol itself is [`Core`]: the catalog, the watcher of the store, the background
+//! refresh and the answers. It writes nowhere; a transport (stdio here, HTTP in `endpoint`)
+//! decides where an answer and a `notifications/tools/list_changed` go.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -17,11 +21,11 @@ use super::refresh;
 use super::store::{self, Connector, Store};
 
 /// The MCP versions this server speaks; it answers with the client's when it knows it.
-const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const LATEST: &str = "2025-06-18";
 
 const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
+pub const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
@@ -71,9 +75,14 @@ impl Catalog {
     }
 }
 
+/// Where a transport wants a message the server sends by itself.
+pub type Notify = Box<dyn Fn(&Value) + Send + Sync>;
+
 struct Shared {
     ctx: Ctx,
-    out: Mutex<Box<dyn Write + Send>>,
+    notify: Notify,
+    /// Whether `list_changed` waits until the client said it is initialized.
+    gated: bool,
     catalog: RwLock<Catalog>,
     remotes: Mutex<HashMap<String, Arc<Remote>>>,
     refreshing: Mutex<BTreeSet<String>>,
@@ -82,27 +91,17 @@ struct Shared {
     settings: Settings,
 }
 
+/// A JSON-RPC answer to request `id`.
+fn answer(id: Value, result: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+/// A JSON-RPC error for request `id`.
+pub fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
 impl Shared {
-    fn send(&self, message: &Value) {
-        let mut out = self
-            .out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // A client that is gone cannot be told; the read loop ends on its own.
-        let _ = writeln!(out, "{message}");
-        let _ = out.flush();
-    }
-
-    fn reply(&self, id: Value, result: Value) {
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
-    }
-
-    fn refuse(&self, id: Value, code: i64, message: &str) {
-        self.send(
-            &json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
-        );
-    }
-
     fn catalog(&self) -> std::sync::RwLockReadGuard<'_, Catalog> {
         self.catalog
             .read()
@@ -161,6 +160,94 @@ fn load(ctx: &Ctx) -> Option<Store> {
     }
 }
 
+/// What a transport does with one message of the client.
+pub enum Step {
+    /// Answer with this at once.
+    Reply(Value),
+    /// The message could not be read as one request or notification: answer with this error.
+    Refused(Value),
+    /// A notification, or an answer of the client: nothing to send back.
+    Quiet,
+    /// A tool call: answer with [`Core::call`], which may take as long as the connector does.
+    Call { id: Value, params: Value },
+}
+
+/// The MCP server without a transport. Clones share one server.
+#[derive(Clone)]
+pub struct Core {
+    shared: Arc<Shared>,
+}
+
+impl Core {
+    /// Read the store and start the watcher and the background refresh. `notify` gets
+    /// `notifications/tools/list_changed`; with `gated`, only after the client said it is
+    /// initialized.
+    pub fn start(ctx: Ctx, settings: Settings, gated: bool, notify: Notify) -> Core {
+        let mut seen = signature(&ctx);
+        let catalog = Catalog::of(load(&ctx).unwrap_or_default());
+        let shared = Arc::new(Shared {
+            ctx,
+            notify,
+            gated,
+            catalog: RwLock::new(catalog),
+            remotes: Mutex::new(HashMap::new()),
+            refreshing: Mutex::new(BTreeSet::new()),
+            initialized: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            settings,
+        });
+        {
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                while shared.sleep(shared.settings.watch) {
+                    let now = signature(&shared.ctx);
+                    if now == seen {
+                        continue;
+                    }
+                    seen = now;
+                    watch(&shared);
+                }
+            });
+        }
+        if let Some(every) = shared.settings.refresh_every {
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                loop {
+                    refresh_stale(&shared);
+                    if !shared.sleep(every) {
+                        break;
+                    }
+                }
+            });
+        }
+        Core { shared }
+    }
+
+    /// What to do with one message of the client.
+    pub fn step(&self, text: &str) -> Step {
+        step(&self.shared, text)
+    }
+
+    /// Run a tool call and give its answer.
+    pub fn call(&self, id: Value, params: &Value) -> Value {
+        call(&self.shared, id, params)
+    }
+
+    /// End the watcher and the background refresh.
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+fn write_line(out: &Mutex<Box<dyn Write + Send>>, message: &Value) {
+    let mut out = out
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A client that is gone cannot be told; the read loop ends on its own.
+    let _ = writeln!(out, "{message}");
+    let _ = out.flush();
+}
+
 /// Serve MCP on `input` and `output` until `input` closes.
 pub fn serve(
     ctx: Ctx,
@@ -168,42 +255,12 @@ pub fn serve(
     output: impl Write + Send + 'static,
     settings: Settings,
 ) {
-    let mut seen = signature(&ctx);
-    let catalog = Catalog::of(load(&ctx).unwrap_or_default());
-    let shared = Arc::new(Shared {
-        ctx,
-        out: Mutex::new(Box::new(output)),
-        catalog: RwLock::new(catalog),
-        remotes: Mutex::new(HashMap::new()),
-        refreshing: Mutex::new(BTreeSet::new()),
-        initialized: AtomicBool::new(false),
-        stop: AtomicBool::new(false),
-        settings,
-    });
-    {
-        let shared = shared.clone();
-        std::thread::spawn(move || {
-            while shared.sleep(shared.settings.watch) {
-                let now = signature(&shared.ctx);
-                if now == seen {
-                    continue;
-                }
-                seen = now;
-                watch(&shared);
-            }
-        });
-    }
-    if let Some(every) = shared.settings.refresh_every {
-        let shared = shared.clone();
-        std::thread::spawn(move || {
-            loop {
-                refresh_stale(&shared);
-                if !shared.sleep(every) {
-                    break;
-                }
-            }
-        });
-    }
+    let out: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(output)));
+    let notify = {
+        let out = out.clone();
+        Box::new(move |message: &Value| write_line(&out, message))
+    };
+    let core = Core::start(ctx, settings, true, notify);
     for line in input.lines() {
         let Ok(line) = line else {
             break;
@@ -212,9 +269,17 @@ pub fn serve(
         if line.is_empty() {
             continue;
         }
-        handle(&shared, line);
+        match core.step(line) {
+            Step::Reply(message) | Step::Refused(message) => write_line(&out, &message),
+            Step::Quiet => {}
+            Step::Call { id, params } => {
+                let core = core.clone();
+                let out = out.clone();
+                std::thread::spawn(move || write_line(&out, &core.call(id, &params)));
+            }
+        }
     }
-    shared.stop.store(true, Ordering::SeqCst);
+    core.stop();
 }
 
 /// Read the store again; when what Claude gets changed, say so.
@@ -232,8 +297,8 @@ fn watch(shared: &Arc<Shared>) {
         *catalog = fresh;
         changed
     };
-    if changed && shared.initialized.load(Ordering::SeqCst) {
-        shared.send(&json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}));
+    if changed && (!shared.gated || shared.initialized.load(Ordering::SeqCst)) {
+        (shared.notify)(&json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}));
     }
 }
 
@@ -281,28 +346,28 @@ fn refresh_stale(shared: &Arc<Shared>) {
     }
 }
 
-fn handle(shared: &Arc<Shared>, line: &str) {
-    let message: Value = match serde_json::from_str(line) {
+fn step(shared: &Shared, text: &str) -> Step {
+    let message: Value = match serde_json::from_str(text) {
         Ok(message) => message,
-        Err(_) => return shared.refuse(Value::Null, PARSE_ERROR, "Parse error"),
+        Err(_) => return Step::Refused(error(Value::Null, PARSE_ERROR, "Parse error")),
     };
     let Some(object) = message.as_object() else {
-        return shared.refuse(Value::Null, INVALID_REQUEST, "Invalid Request");
+        return Step::Refused(error(Value::Null, INVALID_REQUEST, "Invalid Request"));
     };
     let id = object.get("id").cloned();
     let Some(method) = object.get("method").and_then(Value::as_str) else {
         // An answer of the client to a request: this server sends none, so there is nothing
         // to match it with.
         if id.is_none() {
-            shared.refuse(Value::Null, INVALID_REQUEST, "Invalid Request");
+            return Step::Refused(error(Value::Null, INVALID_REQUEST, "Invalid Request"));
         }
-        return;
+        return Step::Quiet;
     };
     let Some(id) = id else {
         if method == "notifications/initialized" {
             shared.initialized.store(true, Ordering::SeqCst);
         }
-        return;
+        return Step::Quiet;
     };
     let params = object.get("params").cloned().unwrap_or(Value::Null);
     match method {
@@ -311,7 +376,7 @@ fn handle(shared: &Arc<Shared>, line: &str) {
             let version = asked
                 .filter(|asked| VERSIONS.contains(asked))
                 .unwrap_or(LATEST);
-            shared.reply(
+            Step::Reply(answer(
                 id,
                 json!({
                     "protocolVersion": version,
@@ -322,25 +387,22 @@ fn handle(shared: &Arc<Shared>, line: &str) {
                         "version": env!("CARGO_PKG_VERSION"),
                     },
                 }),
-            );
+            ))
         }
-        "ping" => shared.reply(id, json!({})),
+        "ping" => Step::Reply(answer(id, json!({}))),
         "tools/list" => {
             shared.initialized.store(true, Ordering::SeqCst);
             let tools = shared.catalog().definitions();
-            shared.reply(id, json!({"tools": tools}));
+            Step::Reply(answer(id, json!({"tools": tools})))
         }
-        "tools/call" => {
-            let shared = shared.clone();
-            std::thread::spawn(move || call(&shared, id, &params));
-        }
-        _ => shared.refuse(id, METHOD_NOT_FOUND, "Method not found"),
+        "tools/call" => Step::Call { id, params },
+        _ => Step::Reply(error(id, METHOD_NOT_FOUND, "Method not found")),
     }
 }
 
-fn call(shared: &Shared, id: Value, params: &Value) {
+fn call(shared: &Shared, id: Value, params: &Value) -> Value {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
-        return shared.refuse(id, INVALID_PARAMS, "The call names no tool.");
+        return error(id, INVALID_PARAMS, "The call names no tool.");
     };
     let found = {
         let catalog = shared.catalog();
@@ -357,7 +419,7 @@ fn call(shared: &Shared, id: Value, params: &Value) {
             })
     };
     let Some((tool, connector)) = found else {
-        return shared.refuse(id, INVALID_PARAMS, &format!("Unknown tool: {name}"));
+        return error(id, INVALID_PARAMS, &format!("Unknown tool: {name}"));
     };
     let arguments = params
         .get("arguments")
@@ -377,7 +439,7 @@ fn call(shared: &Shared, id: Value, params: &Value) {
                     Ok(())
                 });
             }
-            shared.reply(id, result);
+            answer(id, result)
         }
         Err(failure) => {
             let sentence = failure.sentence(&connector.name);
@@ -389,10 +451,10 @@ fn call(shared: &Shared, id: Value, params: &Value) {
                     Ok(())
                 });
             }
-            shared.reply(
+            answer(
                 id,
                 json!({"content": [{"type": "text", "text": sentence}], "isError": true}),
-            );
+            )
         }
     }
 }
