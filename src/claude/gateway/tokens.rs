@@ -1,7 +1,8 @@
 //! The access token of a connector, renewed shortly before it runs out and once after the
-//! server refused it. The Claude app starts several gateways at once and many servers hand
-//! out a new refresh token with every renewal, so a renewal holds a lock across processes and
-//! reads the Keychain again once it has it: another process may have renewed meanwhile.
+//! server refused it. Several chatkeep processes can renew at once (the gateway at its
+//! address and a command such as refresh) and many servers hand out a new refresh token with
+//! every renewal, so a renewal holds a lock across processes and reads the Keychain again
+//! once it has it: another process may have renewed meanwhile.
 
 use std::time::Duration;
 

@@ -23,7 +23,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -651,107 +650,6 @@ impl Fixture {
     }
 }
 
-// ---------------------------------------------------------------------------------------
-// The MCP server over a pipe.
-
-struct Lines(Sender<String>, Vec<u8>);
-
-impl Write for Lines {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.1.extend_from_slice(buf);
-        while let Some(end) = self.1.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.1.drain(..=end).collect();
-            let _ = self
-                .0
-                .send(String::from_utf8_lossy(&line).trim().to_string());
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-struct Client {
-    input: Option<std::io::PipeWriter>,
-    output: Receiver<String>,
-    done: std::thread::JoinHandle<()>,
-}
-
-impl Client {
-    fn start(ctx: Ctx, settings: serve::Settings) -> Client {
-        let (reader, writer) = std::io::pipe().unwrap();
-        let (sender, output) = channel();
-        let done = std::thread::spawn(move || {
-            serve::serve(
-                ctx,
-                BufReader::new(reader),
-                Lines(sender, Vec::new()),
-                settings,
-            );
-        });
-        Client {
-            input: Some(writer),
-            output,
-            done,
-        }
-    }
-
-    fn quiet(ctx: Ctx) -> Client {
-        Client::start(
-            ctx,
-            serve::Settings {
-                watch: Duration::from_millis(50),
-                refresh_every: None,
-                ..serve::Settings::default()
-            },
-        )
-    }
-
-    fn send(&mut self, line: &str) {
-        let input = self.input.as_mut().unwrap();
-        writeln!(input, "{line}").unwrap();
-        input.flush().unwrap();
-    }
-
-    fn next(&self) -> Value {
-        let line = self
-            .output
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the server answered in time");
-        serde_json::from_str(&line).unwrap_or_else(|_| panic!("not JSON on stdout: {line}"))
-    }
-
-    fn request(&mut self, id: u64, method: &str, params: Value) -> Value {
-        self.send(
-            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string(),
-        );
-        self.next()
-    }
-
-    fn init(&mut self) {
-        let answer = self.request(1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
-        assert_eq!(answer["result"]["protocolVersion"], "2025-06-18");
-        self.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
-    }
-
-    fn tool_names(&mut self, id: u64) -> Vec<String> {
-        let answer = self.request(id, "tools/list", json!({}));
-        answer["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap().to_string())
-            .collect()
-    }
-
-    fn close(mut self) {
-        drop(self.input.take());
-        self.done.join().unwrap();
-    }
-}
-
 fn wait_until(what: &str, mut check: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
@@ -1010,7 +908,7 @@ fn managing_a_connector_and_its_tools() {
 }
 
 #[test]
-fn ls_says_where_claude_has_the_same_server_and_whether_the_app_starts_the_gateway() {
+fn ls_says_where_claude_has_the_same_server() {
     let fx = Fixture::new();
     fx.ok(&[
         "claude",
@@ -1042,39 +940,64 @@ fn ls_says_where_claude_has_the_same_server_and_whether_the_app_starts_the_gatew
     let also = &data["connectors"][0]["also_in_claude"];
     assert_eq!(also[0]["member"], "acct-1/org-1");
     assert_eq!(also[0]["name"], "Docs in Claude");
-    assert_eq!(data["app"]["installed"], false);
     assert_eq!(data["keychain"], true);
+    // The Claude app no longer starts the gateway: ls says nothing about its settings.
+    assert!(data.get("app").is_none(), "{data}");
+    assert_eq!(
+        data.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["store_path", "keychain", "connectors"]
+    );
 }
 
 // ---------------------------------------------------------------------------------------
-// The Claude app's settings.
+// The entry an older version of chatkeep put in the Claude app's settings.
 
 #[test]
-fn install_keeps_every_other_setting_and_makes_a_backup() {
+fn install_is_gone() {
+    let (body, code) = Fixture::new().json(&["claude", "gateway", "install", "-y", "--json"]);
+    assert_eq!(code, 2, "{body}");
+    assert_eq!(body["error"]["kind"], "usage");
+}
+
+#[test]
+fn uninstall_removes_the_old_entry_keeps_every_other_setting_and_makes_a_backup() {
     let fx = Fixture::new();
     let app = fx.home.rt.layout.desktop_dir.clone().unwrap();
     fs::create_dir_all(&app).unwrap();
     let config = app.join("claude_desktop_config.json");
     let original = json!({
         "globalShortcut": "Alt+Space",
-        "mcpServers": {"books": {"command": "/bin/books", "env": {"KEY": "kept"}}},
+        "mcpServers": {
+            "books": {"command": "/bin/books", "env": {"KEY": "kept"}},
+            "Chatkeep": {"command": "/old/chatkeep", "args": ["claude", "gateway", "serve"]},
+        },
         "preferences": {"menuBarEnabled": true},
     });
     let text = serde_json::to_string_pretty(&original).unwrap();
     fs::write(&config, &text).unwrap();
-    let dry = fx.ok(&["claude", "gateway", "install", "-n", "--json"]);
+    // Writes need a yes or a dry run.
+    let (body, code) = fx.json(&["claude", "gateway", "uninstall", "--json"]);
+    assert_eq!(code, 1);
+    assert_eq!(body["error"]["kind"], "needs_confirmation");
+    let dry = fx.ok(&["claude", "gateway", "uninstall", "-n", "--json"]);
+    assert_eq!(dry["title"], "Gateway uninstall");
+    assert_eq!(dry["applied"].as_array().unwrap().len(), 1, "{dry}");
     assert_eq!(dry["backup_path"], Value::Null);
+    assert_eq!(dry["next_step"], Value::Null);
     assert_eq!(fs::read_to_string(&config).unwrap(), text);
-    let data = fx.ok(&["claude", "gateway", "install", "-y", "--json"]);
-    let written: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
-    let binary = std::env::current_exe()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    assert_eq!(
-        written["mcpServers"]["Chatkeep"],
-        json!({"command": binary, "args": ["claude", "gateway", "serve"]})
+    let data = fx.ok(&["claude", "gateway", "uninstall", "-y", "--json"]);
+    assert!(
+        data["applied"][0]
+            .as_str()
+            .unwrap()
+            .contains("an older version of chatkeep"),
+        "{data}"
     );
+    assert!(data.get("app").is_none(), "{data}");
+    assert_eq!(data["config_path"], config.to_string_lossy().as_ref());
+    assert!(data["next_step"].is_string());
+    let written: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    assert!(written["mcpServers"].get("Chatkeep").is_none());
     assert_eq!(
         written["mcpServers"]["books"],
         original["mcpServers"]["books"]
@@ -1095,38 +1018,54 @@ fn install_keeps_every_other_setting_and_makes_a_backup() {
         fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    assert_eq!(data["app"]["points_here"], true);
-    assert!(data["next_step"].is_string());
-    let again = fx.ok(&["claude", "gateway", "install", "-y", "--json"]);
+    // Once it is gone there is nothing to remove, and nothing is written.
+    let again = fx.ok(&["claude", "gateway", "uninstall", "-y", "--json"]);
     assert_eq!(again["applied"], json!([]));
-    assert_eq!(again["backup_path"], Value::Null);
-    fx.ok(&["claude", "gateway", "uninstall", "-y", "--json"]);
-    let after: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
-    assert!(after["mcpServers"].get("Chatkeep").is_none());
     assert_eq!(
-        after["mcpServers"]["books"],
-        original["mcpServers"]["books"]
+        again["skipped"],
+        json!(["Chatkeep is not in the Claude app's settings: there is nothing to remove"])
+    );
+    assert_eq!(again["backup_path"], Value::Null);
+    assert_eq!(again["next_step"], Value::Null);
+}
+
+#[test]
+fn uninstall_has_nothing_to_remove_without_settings_or_the_app() {
+    let mut fx = Fixture::new();
+    let app = fx.home.rt.layout.desktop_dir.clone().unwrap();
+    let config = app.join("claude_desktop_config.json");
+    // No settings file: nothing to remove, and none is made.
+    let data = fx.ok(&["claude", "gateway", "uninstall", "-y", "--json"]);
+    assert_eq!(data["applied"], json!([]));
+    assert_eq!(data["skipped"].as_array().unwrap().len(), 1, "{data}");
+    assert!(!config.exists());
+    // No desktop app at all: the same, said plainly.
+    fx.home.rt.layout.desktop_dir = None;
+    let data = fx.ok(&["claude", "gateway", "uninstall", "-y", "--json"]);
+    assert_eq!(data["applied"], json!([]));
+    assert_eq!(data["config_path"], Value::Null);
+    assert!(
+        data["skipped"][0]
+            .as_str()
+            .unwrap()
+            .contains("nothing to remove"),
+        "{data}"
     );
 }
 
 #[test]
-fn install_refuses_settings_it_cannot_read_and_needs_the_app() {
-    let mut fx = Fixture::new();
+fn uninstall_refuses_settings_it_cannot_read() {
+    let fx = Fixture::new();
     let app = fx.home.rt.layout.desktop_dir.clone().unwrap();
     fs::create_dir_all(&app).unwrap();
     fs::write(app.join("claude_desktop_config.json"), "{ broken").unwrap();
     assert_eq!(
-        fx.reason(&["claude", "gateway", "install", "-y", "--json"]),
+        fx.reason(&["claude", "gateway", "uninstall", "-y", "--json"]),
         "config_unreadable"
     );
     assert_eq!(
         fs::read_to_string(app.join("claude_desktop_config.json")).unwrap(),
         "{ broken"
-    );
-    fx.home.rt.layout.desktop_dir = None;
-    assert_eq!(
-        fx.reason(&["claude", "gateway", "install", "-y", "--json"]),
-        "no_desktop_app"
     );
 }
 
@@ -1407,331 +1346,6 @@ fn a_401_renews_once_and_tries_again() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The MCP server Claude starts.
-
-#[test]
-fn tools_list_answers_from_the_store_without_the_network_or_the_keychain() {
-    let fx = Fixture::new();
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!(
-            "http://127.0.0.1:{}/mcp",
-            listener.local_addr().unwrap().port()
-        )
-    };
-    stored(
-        &fx,
-        "linear",
-        "Linear",
-        &closed,
-        Auth::Oauth,
-        vec![json!({"name": "list_issues", "inputSchema": {"type": "object"}})],
-    );
-    let mut client = Client::quiet(fx.ctx());
-    let started = Instant::now();
-    client.init();
-    assert_eq!(client.tool_names(2), ["linear__list_issues"]);
-    assert!(started.elapsed() < Duration::from_secs(1));
-    assert_eq!(fx.keychain.uses(), 0);
-    client.close();
-}
-
-#[test]
-fn tools_list_does_not_wait_for_a_background_refresh() {
-    let fx = Fixture::new();
-    fx.fake.with(|s| s.list_delay_ms = 3000);
-    stored(
-        &fx,
-        "docs",
-        "Docs",
-        &fx.fake.mcp(),
-        Auth::None,
-        vec![json!({"name": "old"})],
-    );
-    // Stale at once, so the refresh starts right away.
-    let mut client = Client::start(
-        fx.ctx(),
-        serve::Settings {
-            watch: Duration::from_millis(50),
-            refresh_every: Some(Duration::from_secs(60)),
-            stale_after: Duration::ZERO,
-            ..serve::Settings::default()
-        },
-    );
-    client.init();
-    wait_until("the refresh to start", || {
-        fx.fake
-            .with(|s| s.methods.contains(&"tools/list".to_string()))
-    });
-    let started = Instant::now();
-    assert_eq!(client.tool_names(2), ["docs__old"]);
-    assert!(started.elapsed() < Duration::from_millis(500));
-    // Once the server answered, Claude is told the list changed.
-    let note = client.next();
-    assert_eq!(note["method"], "notifications/tools/list_changed");
-    assert_eq!(
-        client.tool_names(3),
-        ["docs__echo", "docs__slow", "docs__fail"]
-    );
-    client.close();
-}
-
-#[test]
-fn serve_speaks_json_rpc_and_nothing_else() {
-    let fx = Fixture::new();
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    assert_eq!(client.request(2, "ping", json!({}))["result"], json!({}));
-    let unknown = client.request(3, "resources/list", json!({}));
-    assert_eq!(unknown["error"]["code"], -32601);
-    assert_eq!(unknown["id"], 3);
-    client.send("this is not json");
-    assert_eq!(client.next()["error"]["code"], -32700);
-    client.send("[1, 2]");
-    assert_eq!(client.next()["error"]["code"], -32600);
-    // A notification gets no answer: the next line answers the ping after it.
-    client.send(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}}"#);
-    let pong = client.request(4, "ping", json!({}));
-    assert_eq!(pong["id"], 4);
-    let answer = client.request(5, "tools/call", json!({"name": "nobody__nothing"}));
-    assert_eq!(answer["error"]["code"], -32602);
-    let init = client.request(6, "initialize", json!({"protocolVersion": "1999-01-01"}));
-    assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
-    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
-    // stdin closing ends it.
-    client.close();
-}
-
-#[test]
-fn calls_go_to_the_right_server_side_by_side_and_come_back_unchanged() {
-    let fx = Fixture::new();
-    fx.fake.with(|s| s.sse = true);
-    fx.ok(&[
-        "claude",
-        "gateway",
-        "add",
-        "-y",
-        "--json",
-        "--name",
-        "Docs",
-        "--url",
-        &fx.fake.mcp(),
-    ]);
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    client.send(&json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "docs__slow", "arguments": {}}}).to_string());
-    client.send(&json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "docs__echo", "arguments": {"text": "hi"}}}).to_string());
-    let first = client.next();
-    let second = client.next();
-    assert_eq!(first["id"], 11, "the quick call waits for no slow one");
-    assert_eq!(first["result"]["structuredContent"], json!({"echo": "hi"}));
-    assert_eq!(
-        first["result"]["content"][1],
-        json!({"type": "image", "data": "aGk=", "mimeType": "image/png"})
-    );
-    assert_eq!(second["id"], 10);
-    assert_eq!(second["result"]["content"][0]["text"], "slow done");
-    // A server's refusal is a tool result with one plain sentence.
-    let failed = client.request(
-        12,
-        "tools/call",
-        json!({"name": "docs__fail", "arguments": {}}),
-    );
-    assert_eq!(failed["result"]["isError"], true);
-    assert_eq!(
-        failed["result"]["content"][0]["text"],
-        "Docs refused: boom second line"
-    );
-    // A tool that refuses says nothing about its connector.
-    assert!(fx.store().connectors.iter().all(|c| c.last_error.is_none()));
-    client.close();
-}
-
-#[test]
-fn a_dropped_session_is_opened_again_once() {
-    let fx = Fixture::new();
-    fx.ok(&[
-        "claude",
-        "gateway",
-        "add",
-        "-y",
-        "--json",
-        "--name",
-        "Docs",
-        "--url",
-        &fx.fake.mcp(),
-    ]);
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    let one = client.request(
-        2,
-        "tools/call",
-        json!({"name": "docs__echo", "arguments": {"text": "a"}}),
-    );
-    assert_eq!(one["result"]["content"][0]["text"], "a");
-    let before = fx.fake.with(|s| s.initializes);
-    fx.fake.with(|s| s.drop_next = true);
-    let two = client.request(
-        3,
-        "tools/call",
-        json!({"name": "docs__echo", "arguments": {"text": "b"}}),
-    );
-    assert_eq!(two["result"]["content"][0]["text"], "b");
-    assert_eq!(fx.fake.with(|s| s.initializes), before + 1);
-    client.close();
-}
-
-#[test]
-fn a_server_that_is_down_gives_a_plain_sentence() {
-    let fx = Fixture::new();
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!(
-            "http://127.0.0.1:{}/mcp",
-            listener.local_addr().unwrap().port()
-        )
-    };
-    stored(
-        &fx,
-        "sentry",
-        "Sentry",
-        &closed,
-        Auth::None,
-        vec![json!({"name": "issues"})],
-    );
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    let answer = client.request(
-        2,
-        "tools/call",
-        json!({"name": "sentry__issues", "arguments": {}}),
-    );
-    assert_eq!(answer["result"]["isError"], true);
-    assert_eq!(
-        answer["result"]["content"][0]["text"],
-        "Sentry does not answer."
-    );
-    client.close();
-    assert_eq!(
-        fx.connector("sentry").last_error.unwrap().message,
-        "Sentry does not answer."
-    );
-}
-
-#[test]
-fn switching_tools_off_tells_claude_and_hides_them() {
-    let fx = Fixture::new();
-    fx.ok(&[
-        "claude",
-        "gateway",
-        "add",
-        "-y",
-        "--json",
-        "--name",
-        "Docs",
-        "--url",
-        &fx.fake.mcp(),
-    ]);
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    assert_eq!(client.tool_names(2).len(), 3);
-    fx.ok(&[
-        "claude", "gateway", "tools", "-y", "--json", "docs", "--off", "slow",
-    ]);
-    assert_eq!(client.next()["method"], "notifications/tools/list_changed");
-    assert_eq!(client.tool_names(3), ["docs__echo", "docs__fail"]);
-    let gone = client.request(4, "tools/call", json!({"name": "docs__slow"}));
-    assert_eq!(gone["error"]["code"], -32602);
-    client.close();
-}
-
-#[test]
-fn a_signed_in_call_renews_after_a_401() {
-    let fx = Fixture::new();
-    let key = fx.signed_in("Linear");
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    fx.fake.with(|s| s.valid_tokens.clear());
-    let answer = client.request(
-        2,
-        "tools/call",
-        json!({"name": "linear__echo", "arguments": {"text": "x"}}),
-    );
-    assert_eq!(answer["result"]["content"][0]["text"], "x");
-    assert_eq!(fx.fake.with(|s| s.refreshes), 1);
-    let sent: Vec<String> = fx.fake.with(|s| s.auth_seen.clone());
-    assert!(sent.iter().any(|auth| auth == "Bearer at-2"));
-    client.close();
-    assert_eq!(fx.connector(&key).state, State::Ready);
-}
-
-#[test]
-fn a_tool_name_that_is_too_long_still_reaches_its_tool() {
-    let fx = Fixture::new();
-    let long = "a_tool_with_a_name_much_longer_than_any_client_accepts_at_all_really";
-    fx.fake
-        .with(|s| s.tools = vec![json!({"name": long, "inputSchema": {"type": "object"}})]);
-    fx.ok(&[
-        "claude",
-        "gateway",
-        "add",
-        "-y",
-        "--json",
-        "--name",
-        "Docs",
-        "--url",
-        &fx.fake.mcp(),
-    ]);
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    let names = client.tool_names(2);
-    assert_eq!(names.len(), 1);
-    assert!(names[0].len() <= 64 && names[0].starts_with("docs__a_tool"));
-    let answer = client.request(3, "tools/call", json!({"name": names[0], "arguments": {}}));
-    // The fake server refuses unknown names with "boom"; reaching it under the long name is
-    // what counts.
-    assert_eq!(
-        answer["result"]["content"][0]["text"],
-        "Docs refused: boom second line"
-    );
-    client.close();
-}
-
-#[test]
-fn no_secret_reaches_stdout_of_serve() {
-    let fx = Fixture::new();
-    let key = fx.signed_in("Linear");
-    let mut client = Client::quiet(fx.ctx());
-    client.init();
-    fx.fake.with(|s| s.valid_tokens.clear());
-    fx.fake.with(|s| s.refresh_tokens.clear());
-    client.send(
-        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "linear__echo", "arguments": {"text": "x"}}})
-            .to_string(),
-    );
-    // The connector leaves the list while the call fails, so Claude may hear of that first.
-    let mut answer = client.next();
-    let mut told = false;
-    while answer.get("id").is_none() {
-        assert_eq!(answer["method"], "notifications/tools/list_changed");
-        told = true;
-        answer = client.next();
-    }
-    if !told {
-        assert_eq!(client.next()["method"], "notifications/tools/list_changed");
-    }
-    assert!(client.tool_names(3).is_empty());
-    let text = answer.to_string();
-    assert!(!text.contains("at-") && !text.contains("rt-"), "{text}");
-    assert_eq!(
-        answer["result"]["content"][0]["text"],
-        "Sign in to Linear again in Chatkeep."
-    );
-    client.close();
-    assert_eq!(fx.connector(&key).state, State::SignInAgain);
-}
-
-// ---------------------------------------------------------------------------------------
 // The gateway's address: MCP over HTTP on 127.0.0.1. Every server here listens on a port
 // the system picks; the background service is the fake of the test home.
 
@@ -1804,16 +1418,18 @@ impl Http {
     }
 
     fn with(fx: &Fixture, keep_alive: Duration) -> Http {
+        Http::serving(
+            fx,
+            endpoint::Settings {
+                core: quiet(),
+                keep_alive,
+            },
+        )
+    }
+
+    fn serving(fx: &Fixture, settings: endpoint::Settings) -> Http {
         let home = fx.home.rt.layout.chatkeep_home.clone();
         Address::ensure(&home).unwrap();
-        let settings = endpoint::Settings {
-            core: serve::Settings {
-                watch: Duration::from_millis(50),
-                refresh_every: None,
-                ..serve::Settings::default()
-            },
-            keep_alive,
-        };
         let endpoint = Endpoint::bind(fx.ctx(), 0, settings).unwrap();
         let port = endpoint.port();
         let handle = endpoint.handle();
@@ -1864,6 +1480,15 @@ impl Http {
         assert!(quiet.body.is_empty());
     }
 
+    fn tool_names(&self, id: u64) -> Vec<String> {
+        self.request(id, "tools/list", json!({}))["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
     /// Open an event stream and read up to its first comment.
     fn open_stream(&self) -> BufReader<TcpStream> {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
@@ -1902,6 +1527,15 @@ impl Http {
         reader.read_line(&mut blank).unwrap();
         assert_eq!(blank, "\n");
         reader
+    }
+}
+
+/// A server that looks at the store often and never refreshes by itself.
+fn quiet() -> serve::Settings {
+    serve::Settings {
+        watch: Duration::from_millis(50),
+        refresh_every: None,
+        ..serve::Settings::default()
     }
 }
 
@@ -2400,4 +2034,345 @@ fn address_show_in_a_terminal_gives_the_address_and_how_to_add_it() {
         "{text}"
     );
     assert!(text.contains("On: it answers in the background"), "{text}");
+}
+
+// ---------------------------------------------------------------------------------------
+// What the server at the address answers.
+
+/// An address on this computer that nothing listens on.
+fn closed_address() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    format!(
+        "http://127.0.0.1:{}/mcp",
+        listener.local_addr().unwrap().port()
+    )
+}
+
+#[test]
+fn tools_list_answers_from_the_store_without_the_network_or_the_keychain() {
+    let fx = Fixture::new();
+    stored(
+        &fx,
+        "linear",
+        "Linear",
+        &closed_address(),
+        Auth::Oauth,
+        vec![json!({"name": "list_issues", "inputSchema": {"type": "object"}})],
+    );
+    let http = Http::start(&fx);
+    let started = Instant::now();
+    http.init();
+    assert_eq!(http.tool_names(2), ["linear__list_issues"]);
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(fx.keychain.uses(), 0);
+}
+
+#[test]
+fn tools_list_does_not_wait_for_a_background_refresh() {
+    let fx = Fixture::new();
+    fx.fake.with(|s| s.list_delay_ms = 3000);
+    stored(
+        &fx,
+        "docs",
+        "Docs",
+        &fx.fake.mcp(),
+        Auth::None,
+        vec![json!({"name": "old"})],
+    );
+    // Stale at once, so the refresh starts right away.
+    let http = Http::serving(
+        &fx,
+        endpoint::Settings {
+            core: serve::Settings {
+                watch: Duration::from_millis(50),
+                refresh_every: Some(Duration::from_secs(60)),
+                stale_after: Duration::ZERO,
+                ..serve::Settings::default()
+            },
+            keep_alive: Duration::from_secs(15),
+        },
+    );
+    http.init();
+    let mut stream = http.open_stream();
+    wait_until("the refresh to start", || {
+        fx.fake
+            .with(|s| s.methods.contains(&"tools/list".to_string()))
+    });
+    let started = Instant::now();
+    assert_eq!(http.tool_names(2), ["docs__old"]);
+    assert!(started.elapsed() < Duration::from_millis(500));
+    // Once the server answered, the client is told the list changed.
+    assert_eq!(
+        next_event(&mut stream),
+        json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+    );
+    assert_eq!(
+        http.tool_names(3),
+        ["docs__echo", "docs__slow", "docs__fail"]
+    );
+}
+
+#[test]
+fn the_server_speaks_json_rpc_and_nothing_else() {
+    let fx = Fixture::new();
+    let http = Http::start(&fx);
+    http.init();
+    assert_eq!(http.request(2, "ping", json!({}))["result"], json!({}));
+    let unknown = http.request(3, "resources/list", json!({}));
+    assert_eq!(unknown["error"]["code"], -32601);
+    assert_eq!(unknown["id"], 3);
+    // A notification gets no answer.
+    let quiet = http.post(
+        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 9}}),
+    );
+    assert_eq!(quiet.status, 202);
+    assert!(quiet.body.is_empty());
+    let answer = http.request(5, "tools/call", json!({"name": "nobody__nothing"}));
+    assert_eq!(answer["error"]["code"], -32602);
+    let nameless = http.request(6, "tools/call", json!({}));
+    assert_eq!(nameless["error"]["code"], -32602);
+    // A version it does not know gets the one it speaks best.
+    let init = http.request(7, "initialize", json!({"protocolVersion": "1999-01-01"}));
+    assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(init["result"]["serverInfo"]["name"], "chatkeep");
+}
+
+#[test]
+fn calls_go_to_the_right_server_and_come_back_unchanged() {
+    let fx = Fixture::new();
+    fx.fake.with(|s| s.sse = true);
+    add_docs(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    let echo = http.request(
+        10,
+        "tools/call",
+        json!({"name": "docs__echo", "arguments": {"text": "hi"}}),
+    );
+    assert_eq!(echo["id"], 10);
+    assert_eq!(echo["result"]["structuredContent"], json!({"echo": "hi"}));
+    assert_eq!(
+        echo["result"]["content"][1],
+        json!({"type": "image", "data": "aGk=", "mimeType": "image/png"})
+    );
+    // A server's refusal is a tool result with one plain sentence.
+    let failed = http.request(
+        11,
+        "tools/call",
+        json!({"name": "docs__fail", "arguments": {}}),
+    );
+    assert_eq!(failed["result"]["isError"], true);
+    assert_eq!(
+        failed["result"]["content"][0]["text"],
+        "Docs refused: boom second line"
+    );
+    // A tool that refuses says nothing about its connector.
+    assert!(fx.store().connectors.iter().all(|c| c.last_error.is_none()));
+}
+
+#[test]
+fn a_dropped_session_is_opened_again_once() {
+    let fx = Fixture::new();
+    add_docs(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    let one = http.request(
+        2,
+        "tools/call",
+        json!({"name": "docs__echo", "arguments": {"text": "a"}}),
+    );
+    assert_eq!(one["result"]["content"][0]["text"], "a");
+    let before = fx.fake.with(|s| s.initializes);
+    fx.fake.with(|s| s.drop_next = true);
+    let two = http.request(
+        3,
+        "tools/call",
+        json!({"name": "docs__echo", "arguments": {"text": "b"}}),
+    );
+    assert_eq!(two["result"]["content"][0]["text"], "b");
+    assert_eq!(fx.fake.with(|s| s.initializes), before + 1);
+}
+
+#[test]
+fn a_server_that_is_down_gives_a_plain_sentence() {
+    let fx = Fixture::new();
+    stored(
+        &fx,
+        "sentry",
+        "Sentry",
+        &closed_address(),
+        Auth::None,
+        vec![json!({"name": "issues"})],
+    );
+    let http = Http::start(&fx);
+    http.init();
+    let answer = http.request(
+        2,
+        "tools/call",
+        json!({"name": "sentry__issues", "arguments": {}}),
+    );
+    assert_eq!(answer["result"]["isError"], true);
+    assert_eq!(
+        answer["result"]["content"][0]["text"],
+        "Sentry does not answer."
+    );
+    assert_eq!(
+        fx.connector("sentry").last_error.unwrap().message,
+        "Sentry does not answer."
+    );
+}
+
+#[test]
+fn switching_tools_off_hides_them_and_their_calls() {
+    let fx = Fixture::new();
+    add_docs(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    assert_eq!(http.tool_names(2).len(), 3);
+    let mut stream = http.open_stream();
+    fx.ok(&[
+        "claude", "gateway", "tools", "-y", "--json", "docs", "--off", "slow",
+    ]);
+    assert_eq!(
+        next_event(&mut stream)["method"],
+        "notifications/tools/list_changed"
+    );
+    assert_eq!(http.tool_names(3), ["docs__echo", "docs__fail"]);
+    let gone = http.request(4, "tools/call", json!({"name": "docs__slow"}));
+    assert_eq!(gone["error"]["code"], -32602);
+}
+
+#[test]
+fn a_signed_in_call_renews_after_a_401() {
+    let fx = Fixture::new();
+    let key = fx.signed_in("Linear");
+    let http = Http::start(&fx);
+    http.init();
+    fx.fake.with(|s| s.valid_tokens.clear());
+    let answer = http.request(
+        2,
+        "tools/call",
+        json!({"name": "linear__echo", "arguments": {"text": "x"}}),
+    );
+    assert_eq!(answer["result"]["content"][0]["text"], "x");
+    assert_eq!(fx.fake.with(|s| s.refreshes), 1);
+    let sent: Vec<String> = fx.fake.with(|s| s.auth_seen.clone());
+    assert!(sent.iter().any(|auth| auth == "Bearer at-2"));
+    assert_eq!(fx.connector(&key).state, State::Ready);
+}
+
+#[test]
+fn a_tool_name_that_is_too_long_still_reaches_its_tool() {
+    let fx = Fixture::new();
+    let long = "a_tool_with_a_name_much_longer_than_any_client_accepts_at_all_really";
+    fx.fake
+        .with(|s| s.tools = vec![json!({"name": long, "inputSchema": {"type": "object"}})]);
+    add_docs(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    let names = http.tool_names(2);
+    assert_eq!(names.len(), 1);
+    assert!(names[0].len() <= 64 && names[0].starts_with("docs__a_tool"));
+    let answer = http.request(3, "tools/call", json!({"name": names[0], "arguments": {}}));
+    // The fake server refuses unknown names with "boom"; reaching it under the long name is
+    // what counts.
+    assert_eq!(
+        answer["result"]["content"][0]["text"],
+        "Docs refused: boom second line"
+    );
+}
+
+#[test]
+fn no_secret_reaches_an_answer_of_the_server() {
+    let fx = Fixture::new();
+    let key = fx.signed_in("Linear");
+    let http = Http::start(&fx);
+    http.init();
+    let mut stream = http.open_stream();
+    fx.fake.with(|s| s.valid_tokens.clear());
+    fx.fake.with(|s| s.refresh_tokens.clear());
+    let answer = http.request(
+        2,
+        "tools/call",
+        json!({"name": "linear__echo", "arguments": {"text": "x"}}),
+    );
+    let text = answer.to_string();
+    assert!(!text.contains("at-") && !text.contains("rt-"), "{text}");
+    assert_eq!(
+        answer["result"]["content"][0]["text"],
+        "Sign in to Linear again in Chatkeep."
+    );
+    // The connector leaves the list, and the client is told.
+    assert_eq!(
+        next_event(&mut stream)["method"],
+        "notifications/tools/list_changed"
+    );
+    assert!(http.tool_names(3).is_empty());
+    assert_eq!(fx.connector(&key).state, State::SignInAgain);
+}
+
+// ---------------------------------------------------------------------------------------
+// serve without --http: what an entry of an older version in the Claude app starts.
+
+#[test]
+fn serve_without_http_refuses_and_points_at_the_address() {
+    let fx = Fixture::new();
+    let cli = <chatkeep::cli::Cli as clap::Parser>::try_parse_from([
+        "chatkeep", "claude", "gateway", "serve",
+    ])
+    .unwrap();
+    let tools = Tools::new(None, Some(fx.home.rt.clone()));
+    let err = chatkeep::cli::dispatch_with(cli, &tools).unwrap_err();
+    let reasoned = err.downcast_ref::<chatkeep::ui::Reasoned>().unwrap();
+    assert_eq!(reasoned.reason, "serve_needs_http");
+    assert_eq!(reasoned.message, gateway::cmd::SERVE_NEEDS_HTTP);
+    for part in [
+        "no longer started by the Claude app",
+        "chatkeep claude gateway address",
+        "chatkeep claude gateway uninstall",
+    ] {
+        assert!(reasoned.message.contains(part), "{part}");
+    }
+    assert!(!reasoned.message.contains('\n'));
+    // It made no address and listens nowhere.
+    assert!(!address::path(&fx.home.rt.layout.chatkeep_home).exists());
+}
+
+#[test]
+fn serve_without_http_from_the_claude_app_writes_one_line_and_fails() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    // As the Claude app starts it: stdin and stdout are pipes.
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_chatkeep"))
+        .args(["claude", "gateway", "serve"])
+        .env_clear()
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("PATH", "")
+        .env("CHATKEEP_NO_UPDATE_CHECK", "1")
+        .env("CHATKEEP_NO_INDEX", "1")
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}});
+    let _ = writeln!(child.stdin.as_mut().unwrap(), "{request}");
+    let output = child.wait_with_output().unwrap();
+    assert_ne!(output.status.code(), Some(0));
+    assert!(output.status.code().is_some());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.trim_end().lines().count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("no longer started by the Claude app"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("chatkeep claude gateway uninstall"),
+        "{stderr}"
+    );
+    assert!(!home.join(".chatkeep").join("gateway").exists());
 }

@@ -13,8 +13,7 @@ pub struct GatewayArgs {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum GatewayAction {
-    /// Show the gateway's connectors, their sign-ins and tools, and whether the Claude app
-    /// starts the gateway. Alias: list.
+    /// Show the gateway's connectors, their sign-ins and tools. Alias: list.
     #[command(alias = "list")]
     Ls,
     /// Add a connector by its address. chatkeep asks the server once whether it needs a
@@ -24,9 +23,10 @@ pub enum GatewayAction {
     Rename(RenameArgs),
     /// Remove a connector and its sign-in.
     Remove(KeyArgs),
-    /// Hand a connector's tools to Claude again.
+    /// Hand a connector's tools on again to the apps that use the gateway's address.
     On(KeyArgs),
-    /// Stop handing a connector's tools to Claude. Its sign-in is kept.
+    /// Stop handing a connector's tools on to the apps that use the gateway's address. Its
+    /// sign-in is kept.
     Off(KeyArgs),
     /// Show a connector's tools, or switch some of them on or off.
     Tools(ToolsArgs),
@@ -38,15 +38,14 @@ pub enum GatewayAction {
     SignOut(KeyArgs),
     /// Ask the connectors for their tools now.
     Refresh(RefreshArgs),
-    /// Make the Claude app start the gateway: add Chatkeep to its settings.
-    Install(WriteFlags),
-    /// Take Chatkeep out of the Claude app's settings.
+    /// Remove the entry Chatkeep that an older version of chatkeep put in the Claude app's
+    /// settings. The gateway no longer starts from there: it answers at its address.
     Uninstall(WriteFlags),
     /// The gateway as one address on this computer, for Claude Code, Cursor and other MCP
     /// clients: show it, keep it answering in the background, or make a new one.
     Address(AddressArgs),
-    /// The MCP server the Claude app starts, over stdin and stdout. With --http: the
-    /// gateway's address, until it is stopped.
+    /// Answer at the gateway's address until it is stopped: run as serve --http. The
+    /// background service (address on) runs it for you.
     Serve(ServeArgs),
 }
 
@@ -93,7 +92,8 @@ pub struct PortArgs {
 
 #[derive(Args, Debug, Clone)]
 pub struct ServeArgs {
-    /// Serve over HTTP on this computer only (127.0.0.1), at the gateway's address.
+    /// Serve at the gateway's address, on this computer only (127.0.0.1). Required: serve
+    /// without it refuses, because an older Claude app entry starts serve that way.
     #[arg(long)]
     pub http: bool,
     /// The port for this run. Default: the one the address keeps.
@@ -142,7 +142,7 @@ impl AuthArg {
 pub struct AddArgs {
     #[command(flatten)]
     pub flags: WriteFlags,
-    /// The name Claude shows its tools under.
+    /// The name of the connector. Its tools are named after it.
     #[arg(long, value_name = "NAME", value_hint = ValueHint::Other)]
     pub name: String,
     /// Its address: https, or http on this computer only.
@@ -234,7 +234,6 @@ impl GatewayAction {
             Self::SetKey(_) => "set-key",
             Self::SignOut(_) => "sign-out",
             Self::Refresh(_) => "refresh",
-            Self::Install(_) => "install",
             Self::Uninstall(_) => "uninstall",
             Self::Address(args) => args.action().word(),
             Self::Serve(_) => "serve",
@@ -249,7 +248,7 @@ impl GatewayAction {
             Self::SetKey(args) | Self::SignOut(args) => Some(&args.flags),
             Self::Tools(args) if args.changes() => Some(&args.flags),
             Self::SignIn(args) => Some(&args.flags),
-            Self::Install(flags) | Self::Uninstall(flags) => Some(flags),
+            Self::Uninstall(flags) => Some(flags),
             Self::Address(args) => args.action.as_ref().and_then(AddressAction::write_flags),
             Self::Ls | Self::Tools(_) | Self::Refresh(_) | Self::Serve(_) => None,
         }
@@ -305,11 +304,7 @@ impl GatewayAction {
             Self::Address(AddressArgs {
                 action: Some(AddressAction::Port(args)),
             }) => words.push(args.port.to_string()),
-            Self::Ls
-            | Self::Install(_)
-            | Self::Uninstall(_)
-            | Self::Address(_)
-            | Self::Serve(_) => {}
+            Self::Ls | Self::Uninstall(_) | Self::Address(_) | Self::Serve(_) => {}
         }
         words
     }

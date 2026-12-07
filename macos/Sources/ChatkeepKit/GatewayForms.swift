@@ -173,13 +173,12 @@ public struct GatewayToolChoice: Sendable, Hashable {
 }
 
 /// To Do in Claude with the gateway: a connector that goes through Chatkeep needs no step to
-/// add it to an account, and an account that also connects it in Claude itself gets a step to
-/// remove it there.
+/// add it to an account.
 public enum GatewayTodo {
-    public static func adjust(_ todo: TodoList, gateway: GatewayList?, app: GatewayAppState?, signedIn: (String) -> Bool) -> TodoList {
+    public static func adjust(_ todo: TodoList, gateway: GatewayList?) -> TodoList {
         guard let gateway else { return todo }
         let addresses = gateway.connectors.map(\.urlShown)
-        var accounts = todo.accounts.map { account in
+        let accounts = todo.accounts.map { account in
             var account = account
             account.items.removeAll { item in
                 guard item.action == .add, item.kind == .connector, let url = item.url else { return false }
@@ -187,55 +186,7 @@ public enum GatewayTodo {
             }
             return account
         }
-        for connector in gateway.connectors {
-            guard let app, !ConnectorCells.twiceIn(connector, app: app, label: { $0 }).isEmpty else { continue }
-            for also in connector.alsoInClaude {
-                let step = removeStep(also, of: connector)
-                if let index = accounts.firstIndex(where: { $0.member == also.member }) {
-                    let known = accounts[index].items.contains { $0.action == .remove && $0.kind == .connector && $0.name == also.name }
-                    if !known { accounts[index].items.append(step) }
-                } else {
-                    let ids = also.member.split(separator: "/", maxSplits: 1).map(String.init)
-                    accounts.append(TodoList.Account(
-                        account: ids.first ?? also.member,
-                        organization: ids.count > 1 ? ids[1] : "",
-                        member: also.member,
-                        label: also.label,
-                        signedIn: signedIn(also.member),
-                        items: [step]
-                    ))
-                }
-            }
-        }
         return TodoList(accounts: accounts, unknownAccounts: todo.unknownAccounts)
-    }
-
-    static func removeStep(_ also: GatewayConnector.AlsoIn, of connector: GatewayConnector) -> TodoList.Item {
-        TodoList.Item(
-            action: .remove,
-            kind: .connector,
-            name: also.name,
-            url: connector.urlShown,
-            urlMasked: connector.urlMasked,
-            reason: "It goes through Chatkeep now, so its tools show twice.",
-            steps: "Customize, Connectors, open \(also.name), then remove it from its menu.",
-            webUrl: ClaudeSettingsPage.connectors.webURL.absoluteString,
-            appUrl: ClaudeSettingsPage.connectors.appURL.absoluteString
-        )
-    }
-}
-
-/// Why Chatkeep could not be added to the Claude app, in words for the notice in the dialog.
-public enum GatewayInstallFailure {
-    public static func words(_ error: ChatkeepError) -> (title: String, text: String) {
-        switch GatewayRefusal(error) {
-        case .noDesktopApp:
-            ("The Claude app was not found on this Mac", "Install the Claude app, then try again.")
-        case .configUnreadable:
-            ("Chatkeep cannot read the settings of the Claude app", "Nothing changed. Their file is not in a form Chatkeep can read.")
-        default:
-            (error.message, error.plainHint ?? "")
-        }
     }
 }
 

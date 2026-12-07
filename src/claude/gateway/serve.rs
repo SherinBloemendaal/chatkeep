@@ -1,15 +1,12 @@
-//! `gateway serve`: the MCP server the Claude app starts, over stdin and stdout. It answers
-//! `initialize` and `tools/list` at once, from the store: neither waits for a server or for
-//! the Keychain, because the app gives up on a server that is slow to start. Calls run side
-//! by side, each on its own thread. Nothing but protocol messages goes to stdout.
-//!
-//! The protocol itself is [`Core`]: the catalog, the watcher of the store, the background
-//! refresh and the answers. It writes nowhere; a transport (stdio here, HTTP in `endpoint`)
-//! decides where an answer and a `notifications/tools/list_changed` go.
+//! The gateway's MCP server without a transport: [`Core`] holds the catalog, the watcher of
+//! the store, the background refresh and the answers. It answers `initialize` and
+//! `tools/list` at once, from the store: neither waits for a server or for the Keychain, so a
+//! client that gives up on a slow server never has to. Calls run side by side, each on the
+//! thread of its request. It writes nowhere; the transport (HTTP at the gateway's address, in
+//! `endpoint`) decides where an answer and a `notifications/tools/list_changed` go.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
-use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
@@ -81,12 +78,9 @@ pub type Notify = Box<dyn Fn(&Value) + Send + Sync>;
 struct Shared {
     ctx: Ctx,
     notify: Notify,
-    /// Whether `list_changed` waits until the client said it is initialized.
-    gated: bool,
     catalog: RwLock<Catalog>,
     remotes: Mutex<HashMap<String, Arc<Remote>>>,
     refreshing: Mutex<BTreeSet<String>>,
-    initialized: AtomicBool,
     stop: AtomicBool,
     settings: Settings,
 }
@@ -180,19 +174,16 @@ pub struct Core {
 
 impl Core {
     /// Read the store and start the watcher and the background refresh. `notify` gets
-    /// `notifications/tools/list_changed`; with `gated`, only after the client said it is
-    /// initialized.
-    pub fn start(ctx: Ctx, settings: Settings, gated: bool, notify: Notify) -> Core {
+    /// `notifications/tools/list_changed`.
+    pub fn start(ctx: Ctx, settings: Settings, notify: Notify) -> Core {
         let mut seen = signature(&ctx);
         let catalog = Catalog::of(load(&ctx).unwrap_or_default());
         let shared = Arc::new(Shared {
             ctx,
             notify,
-            gated,
             catalog: RwLock::new(catalog),
             remotes: Mutex::new(HashMap::new()),
             refreshing: Mutex::new(BTreeSet::new()),
-            initialized: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             settings,
         });
@@ -239,50 +230,7 @@ impl Core {
     }
 }
 
-fn write_line(out: &Mutex<Box<dyn Write + Send>>, message: &Value) {
-    let mut out = out
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // A client that is gone cannot be told; the read loop ends on its own.
-    let _ = writeln!(out, "{message}");
-    let _ = out.flush();
-}
-
-/// Serve MCP on `input` and `output` until `input` closes.
-pub fn serve(
-    ctx: Ctx,
-    input: impl BufRead,
-    output: impl Write + Send + 'static,
-    settings: Settings,
-) {
-    let out: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(output)));
-    let notify = {
-        let out = out.clone();
-        Box::new(move |message: &Value| write_line(&out, message))
-    };
-    let core = Core::start(ctx, settings, true, notify);
-    for line in input.lines() {
-        let Ok(line) = line else {
-            break;
-        };
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        match core.step(line) {
-            Step::Reply(message) | Step::Refused(message) => write_line(&out, &message),
-            Step::Quiet => {}
-            Step::Call { id, params } => {
-                let core = core.clone();
-                let out = out.clone();
-                std::thread::spawn(move || write_line(&out, &core.call(id, &params)));
-            }
-        }
-    }
-    core.stop();
-}
-
-/// Read the store again; when what Claude gets changed, say so.
+/// Read the store again; when the tools the clients get changed, say so.
 fn watch(shared: &Arc<Shared>) {
     let Some(store) = load(&shared.ctx) else {
         return;
@@ -297,7 +245,7 @@ fn watch(shared: &Arc<Shared>) {
         *catalog = fresh;
         changed
     };
-    if changed && (!shared.gated || shared.initialized.load(Ordering::SeqCst)) {
+    if changed {
         (shared.notify)(&json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}));
     }
 }
@@ -363,10 +311,8 @@ fn step(shared: &Shared, text: &str) -> Step {
         }
         return Step::Quiet;
     };
+    // A notification, such as `notifications/initialized`: nothing to answer.
     let Some(id) = id else {
-        if method == "notifications/initialized" {
-            shared.initialized.store(true, Ordering::SeqCst);
-        }
         return Step::Quiet;
     };
     let params = object.get("params").cloned().unwrap_or(Value::Null);
@@ -391,7 +337,6 @@ fn step(shared: &Shared, text: &str) -> Step {
         }
         "ping" => Step::Reply(answer(id, json!({}))),
         "tools/list" => {
-            shared.initialized.store(true, Ordering::SeqCst);
             let tools = shared.catalog().definitions();
             Step::Reply(answer(id, json!({"tools": tools})))
         }

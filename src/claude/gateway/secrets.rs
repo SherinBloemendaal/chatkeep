@@ -108,7 +108,7 @@ mod mac {
     //! The Keychain ties an item to the program that made it, by its signature. chatkeep is
     //! not signed with a developer certificate, so each new version counts as another program:
     //! macOS would ask for the Keychain password again, for every item, after every update,
-    //! also when the Claude app runs chatkeep in the background and nobody sees the question.
+    //! also when the gateway runs in the background and nobody sees the question.
     //! So the items are made and read by the system's own `/usr/bin/security`, as other
     //! command line tools do. They are kept encrypted in the user's login Keychain and locked
     //! with it; what runs as the user can read them through the same tool.

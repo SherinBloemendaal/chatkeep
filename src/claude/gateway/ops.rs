@@ -13,7 +13,7 @@ use super::refresh::{self, Refreshed};
 use super::secrets::Secret;
 use super::signin::{self, SignIn};
 use super::store::{self, Auth, Connector, State, Store};
-use super::{Ctx, MAX_KEY, app, http};
+use super::{Ctx, MAX_KEY, http};
 use crate::claude::Runtime;
 use crate::claude::connectors::address;
 use crate::claude::connectors::servers;
@@ -36,7 +36,6 @@ pub struct AlsoIn {
 pub struct Overview {
     pub store: Store,
     pub prefixes: BTreeMap<String, String>,
-    pub app: app::Entry,
     /// Per connector key, the accounts that connect the same address in Claude itself.
     pub also_in: BTreeMap<String, Vec<AlsoIn>>,
     /// Whether this system can keep sign-ins.
@@ -77,7 +76,6 @@ impl Overview {
         Ok(Overview {
             store,
             prefixes,
-            app: app::entry(&rt.layout),
             also_in,
             keychain: rt.gateway.keychain.available().is_ok(),
         })
@@ -150,8 +148,8 @@ fn checked_url(raw: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
-/// After a change that made a connector usable: ask it for its tools now, so Claude gets
-/// them without waiting for the next refresh. A failure is a warning: the change stands.
+/// After a change that made a connector usable: ask it for its tools now, so the apps that
+/// use the gateway's address get them without waiting for the next refresh. A failure is a warning: the change stands.
 fn refresh_now(ctx: &Ctx, key: &str, report: &mut Report) {
     let Ok(store) = Store::load(&ctx.home) else {
         return;
@@ -287,7 +285,7 @@ pub fn rename(rt: &Runtime, spec: &str, name: &str) -> Result<(Report, Connector
         .applied
         .push(format!("rename {} to {name}", connector.name));
     report.warnings.push(
-        "Its tools get new names in Claude; tools Claude was allowed to use ask again.".to_string(),
+        "Its tools get new names in the apps that use the gateway's address; an app may ask again before it uses them.".to_string(),
     );
     if rt.dry_run {
         connector.name = name;
@@ -343,7 +341,7 @@ pub fn switch(rt: &Runtime, spec: &str, on: bool) -> Result<(Report, Connector)>
         .push(format!("switch {} {word}", connector.name));
     if on && connector.state != State::Ready {
         report.warnings.push(format!(
-            "{} hands Claude no tools until it is signed in.",
+            "{} hands on no tools until it is signed in.",
             connector.name
         ));
     }

@@ -33,8 +33,6 @@ struct GatewayTests {
         let list = try #require(response.data)
         #expect(list.storePath == "/Users/me/.chatkeep/gateway/connectors.json")
         #expect(list.keychain)
-        #expect(list.app.installed && list.app.pointsHere)
-        #expect(list.app.args == ["claude", "gateway", "serve"])
         let linear = try #require(list.connectors.first)
         #expect(linear.key == "linear" && linear.prefix == "linear")
         #expect(linear.auth == .oauth && linear.state == .ready && linear.listed)
@@ -64,7 +62,6 @@ struct GatewayTests {
         let document = Data(#"""
         {"ok": true, "command": "claude gateway ls", "dry_run": false, "results": [{"tool": "claude", "data": {
           "store_path": "/s", "keychain": false,
-          "app": {"config_path": null, "installed": false, "points_here": false, "command": null, "binary": null, "args": ["claude", "gateway", "serve"]},
           "connectors": [{"key": "k", "name": "K", "url": "https://k.test", "url_shown": "https://k.test", "url_masked": false,
             "prefix": "k", "auth": "passkey", "state": "paused", "enabled": true, "listed": false, "added_at": null,
             "tools_total": 0, "tools_enabled": 0, "tools_read_at": null, "tools": [], "last_error": null, "sign_in": null,
@@ -73,7 +70,6 @@ struct GatewayTests {
         let list = try #require(try EnvelopeDecoder.decode(document, as: GatewayList.self).data)
         #expect(list.connectors[0].auth == .unknown("passkey"))
         #expect(list.connectors[0].state == .unknown("paused"))
-        #expect(list.app.configPath == nil)
     }
 
     @Test func refreshAndWrites() throws {
@@ -96,12 +92,6 @@ struct GatewayTests {
         #expect(signIn.authorization?.renewable == true)
         #expect(signIn.authorization?.reusedRegistration == false)
         #expect(signIn.connector?.state == .ready)
-
-        let install = try #require(try Fixture.decode("claude-gateway-install", as: GatewayAppReport.self).data)
-        #expect(install.report.title == "Gateway install")
-        #expect(install.app.installed && install.app.pointsHere)
-        #expect(install.backupPath?.hasSuffix(".json") == true)
-        #expect(install.nextStep?.hasPrefix("Quit the Claude app") == true)
     }
 
     @Test func removeGivesNoConnector() throws {
@@ -149,8 +139,6 @@ struct GatewayTests {
         #expect(CLI.switchGatewayConnector("docs", on: true).command(.apply).argv == ["--json", "claude", "gateway", "on", "-y", "--", "docs"])
         #expect(CLI.switchGatewayConnector("docs", on: false).command(.apply).argv == ["--json", "claude", "gateway", "off", "-y", "--", "docs"])
         #expect(CLI.signOutGateway("linear").command(.apply).argv == ["--json", "claude", "gateway", "sign-out", "-y", "--", "linear"])
-        #expect(CLI.installGateway().command(.apply).argv == ["--json", "claude", "gateway", "install", "-y"])
-        #expect(CLI.uninstallGateway().command(.apply).argv == ["--json", "claude", "gateway", "uninstall", "-y"])
 
         #expect(CLI.chooseGatewayTools("linear", only: ["a", "-b"]).command(.apply).argv
             == ["--json", "claude", "gateway", "tools", "-y", "--only=a", "--only=-b", "--", "linear"])
@@ -176,16 +164,6 @@ struct GatewayTests {
     }
 
     // MARK: - The page
-
-    @Test func theClaudeAppEntry() {
-        let config = "/Users/me/Library/Application Support/Claude/claude_desktop_config.json"
-        #expect(GatewayAppState.of(GatewayApp(configPath: config, installed: true, pointsHere: true), wasInstalled: false) == .ready)
-        #expect(GatewayAppState.of(GatewayApp(configPath: config, installed: false, pointsHere: false), wasInstalled: false) == .notYet)
-        #expect(GatewayAppState.of(GatewayApp(configPath: config, installed: false, pointsHere: false), wasInstalled: true) == .gone)
-        // A line that starts another chatkeep is as good as gone.
-        #expect(GatewayAppState.of(GatewayApp(configPath: config, installed: true, pointsHere: false), wasInstalled: false) == .gone)
-        #expect(GatewayAppState.of(GatewayApp(configPath: nil, installed: false, pointsHere: false), wasInstalled: true) == .noDesktopApp)
-    }
 
     @Test func troubleComesFromTheStateAndTheLastRefresh() throws {
         let sentry = try connector("sentry")
@@ -254,87 +232,118 @@ struct GatewayTests {
         #expect(ConnectorCells.tools(try row("linear")).text == "1 on")
         #expect(ConnectorCells.tools(try row("internal_tracker")).text == "Sign in to see them")
 
-        #expect(ConnectorCells.inClaude(try row("cloudflare_api"), trouble: nil, app: .ready).text == "Through Chatkeep")
-        #expect(ConnectorCells.inClaude(try row("cloudflare_api"), trouble: nil, app: .notYet).text == "Not yet")
-        #expect(ConnectorCells.inClaude(try row("internal_tracker"), trouble: nil, app: .ready).text == "Not yet")
-        #expect(ConnectorCells.inClaude(try row("plane"), trouble: nil, app: .ready).text == "Switched off")
-        #expect(ConnectorCells.inClaude(try row("linear"), trouble: .signInRanOut, app: .ready).tone == .warning)
-        #expect(ConnectorCells.inClaude(try row("linear"), trouble: .signInRanOut, app: .ready).text == "Stopped")
-        #expect(ConnectorCells.inClaude(try row("sentry"), trouble: .keychain, app: .ready).text == "Stopped")
-        let silent = ConnectorCells.inClaude(try row("sentry"), trouble: .notAnswering(since: nil), app: .ready)
+        #expect(ConnectorCells.handedOn(try row("linear"), trouble: .signInRanOut, address: .on).tone == .warning)
+        #expect(ConnectorCells.handedOn(try row("linear"), trouble: .signInRanOut, address: .on).text == "Stopped")
+        #expect(ConnectorCells.handedOn(try row("sentry"), trouble: .keychain, address: .on).text == "Stopped")
+        let silent = ConnectorCells.handedOn(try row("sentry"), trouble: .notAnswering(since: nil), address: .on)
         #expect(silent.text == "Does not answer" && silent.tone == .failure)
 
         let docs = try #require(claude.connectors.first { $0.builtIn })
         let anthropic = ConnectorRow.inClaude(docs)
         #expect(ConnectorCells.signIn(anthropic, trouble: nil) == .chip(GatewayChip("With the account", .plain, help: "Anthropic runs it. It is connected with the account, in Claude.")))
         #expect(ConnectorCells.tools(anthropic).text == "Of Anthropic")
-        #expect(ConnectorCells.inClaude(anthropic, trouble: nil, app: .ready).text == "Per account, in Claude")
+        #expect(ConnectorCells.handedOn(anthropic, trouble: nil, address: .on).text == "Per account, in Claude")
         let staff = ConnectorRow.inClaude(try #require(claude.connectors.first { $0.name == "Staff MCP" }))
-        #expect(ConnectorCells.inClaude(staff, trouble: nil, app: .ready).text == "Per account, in Claude")
+        #expect(ConnectorCells.handedOn(staff, trouble: nil, address: .on).text == "Per account, in Claude")
+        // Whatever the address does, a connector of accounts is theirs.
+        #expect(ConnectorCells.handedOn(staff, trouble: nil, address: .off).text == "Per account, in Claude")
+    }
+
+    @Test func theHandedOnColumnFollowsTheAddress() throws {
+        let row = { (key: String) in ConnectorRow.gateway(try self.connector(key)) }
+        let cloudflare = try row("cloudflare_api")
+
+        // Usable, and the address is on and answers: green.
+        #expect(ConnectorCells.handedOn(cloudflare, trouble: nil, address: .on)
+            == GatewayChip("At the address", .good, symbol: "checkmark", help: "Apps that use the address get its tools."))
+        // A connector that needs no sign-in is usable too.
+        #expect(ConnectorCells.handedOn(try row("docs"), trouble: nil, address: .on).text == "At the address")
+
+        // The address is off, or not read yet: plain grey words.
+        #expect(ConnectorCells.handedOn(cloudflare, trouble: nil, address: .off)
+            == GatewayChip("Address off", .plain, help: "Turn on the address first. Until then no app gets its tools."))
+        // On, but nothing answers there.
+        let silent = ConnectorCells.handedOn(cloudflare, trouble: nil, address: .notAnswering)
+        #expect(silent.text == "Address not answering" && silent.tone == .failure)
+
+        // Switched off and not signed in say so first, whatever the address does.
+        #expect(ConnectorCells.handedOn(try row("plane"), trouble: nil, address: .on)
+            == GatewayChip("Switched off", .plain, help: "None of its tools are handed on. Its sign-in is kept."))
+        #expect(ConnectorCells.handedOn(try row("plane"), trouble: nil, address: .off).text == "Switched off")
+        #expect(ConnectorCells.handedOn(try row("internal_tracker"), trouble: nil, address: .on)
+            == GatewayChip("Not yet", .plain, help: "Give Chatkeep its key first."))
+        #expect(ConnectorCells.handedOn(try row("internal_tracker"), trouble: nil, address: .off).text == "Not yet")
+
+        // A connector in trouble shows its trouble once the address is on, and the address while it is off.
+        #expect(ConnectorCells.handedOn(try row("linear"), trouble: .signInRanOut, address: .on)
+            == GatewayChip("Stopped", .warning, symbol: "exclamationmark.triangle.fill", help: "Apps that use the address get a clear message instead of its tools until you sign in again."))
+        #expect(ConnectorCells.handedOn(try row("linear"), trouble: .signInRanOut, address: .off).text == "Address off")
+        #expect(ConnectorCells.handedOn(cloudflare, trouble: .failing("Boom."), address: .on)
+            == GatewayChip("Gives an error", .failure, symbol: "exclamationmark.octagon.fill", help: "Boom."))
+
+        // No chip of the column names the Claude app.
+        let chips = [GatewayAddressPart.Status.on, .off, .notAnswering].flatMap { address in
+            [nil, GatewayTrouble.signInRanOut, .keychain, .notAnswering(since: nil)].map { ConnectorCells.handedOn(cloudflare, trouble: $0, address: address) }
+        }
+        #expect(!chips.contains { ($0.text + ($0.help ?? "")).contains("Claude app") })
     }
 
     @Test func theStripUnderTheTable() throws {
         let time = { (_: Date) in "14:02" }
         let cloudflare = ConnectorRow.gateway(try connector("cloudflare_api"))
-        let chips = ConnectorCells.strip(cloudflare, trouble: nil, app: .ready, renewable: true, label: label, time: time).map(\.text)
-        #expect(chips == ["Signed in", "The sign-in renews by itself", "12 of 14 tools on", "In Claude: cloudflare_api__…", "Twice in Work, Studio, +1"])
-        // Without a sign-in in this run it does not say whether it renews; without the app nothing shows twice.
-        #expect(ConnectorCells.strip(cloudflare, trouble: nil, app: .notYet, renewable: nil, label: label, time: time).map(\.text)
-            == ["Signed in", "12 of 14 tools on", "In Claude: cloudflare_api__…"])
+        let chips = ConnectorCells.strip(cloudflare, trouble: nil, renewable: true, label: label, time: time)
+        #expect(chips.map(\.text) == ["Signed in", "The sign-in renews by itself", "12 of 14 tools on", "Tools start with cloudflare_api__"])
+        #expect(chips.last?.help == "At the address its tools are called cloudflare_api__ and their own name.")
+        // Without a sign-in in this run it does not say whether it renews.
+        #expect(ConnectorCells.strip(cloudflare, trouble: nil, renewable: nil, label: label, time: time).map(\.text)
+            == ["Signed in", "12 of 14 tools on", "Tools start with cloudflare_api__"])
 
         let sentry = ConnectorRow.gateway(try connector("sentry"))
-        let silent = ConnectorCells.strip(sentry, trouble: .notAnswering(since: at("2026-12-07T14:02:00Z")), app: .ready, renewable: nil, label: label, time: time)
+        let silent = ConnectorCells.strip(sentry, trouble: .notAnswering(since: at("2026-12-07T14:02:00Z")), renewable: nil, label: label, time: time)
         #expect(silent.last == GatewayChip("No answer since 14:02", .failure, symbol: "exclamationmark.octagon.fill"))
         let linear = ConnectorRow.gateway(try connector("linear"))
-        #expect(ConnectorCells.strip(linear, trouble: .signInRanOut, app: .ready, renewable: nil, label: label, time: time).map(\.text)
-            == ["Sign in again", "1 tool on", "In Claude: linear__…", "The sign-in ran out"])
+        #expect(ConnectorCells.strip(linear, trouble: .signInRanOut, renewable: nil, label: label, time: time).map(\.text)
+            == ["Sign in again", "1 tool on", "Tools start with linear__", "The sign-in ran out"])
         let plane = ConnectorRow.gateway(try connector("plane"))
-        #expect(ConnectorCells.strip(plane, trouble: nil, app: .ready, renewable: nil, label: label, time: time).map(\.text).last == "Switched off")
+        #expect(ConnectorCells.strip(plane, trouble: nil, renewable: nil, label: label, time: time).map(\.text).last == "Switched off")
 
         let claude = try #require(try Fixture.decode("claude-connectors-ls", as: ConnectorList.self).data)
         let docs = ConnectorRow.inClaude(try #require(claude.connectors.first { $0.builtIn }))
-        #expect(ConnectorCells.strip(docs, trouble: nil, app: .ready, renewable: nil, label: label, time: time).map(\.text)
+        #expect(ConnectorCells.strip(docs, trouble: nil, renewable: nil, label: label, time: time).map(\.text)
             == ["Of Anthropic: it has no address Chatkeep can sign in to", "Connect it per account, in Claude"])
         let plain = ConnectorRow.inClaude(try #require(claude.connectors.first { $0.name == "Staff MCP" }))
-        #expect(ConnectorCells.strip(plain, trouble: nil, app: .ready, renewable: nil, label: label, time: time).map(\.text)
-            == ["In Work", "Add it to Chatkeep and every account gets it"])
+        #expect(ConnectorCells.strip(plain, trouble: nil, renewable: nil, label: label, time: time).map(\.text)
+            == ["In Work", "Add it to Chatkeep to hand it on at the address"])
     }
 
     @Test func noticesMostUrgentFirst() throws {
         let list = try several()
         let troubles: [String: GatewayTrouble] = ["sentry": .notAnswering(since: nil), "linear": .signInRanOut]
-        let notices = GatewayNotice.notices(list: list, app: .ready, troubles: troubles, showsRestart: false, label: label)
-        #expect(notices.map(\.id) == ["answer:sentry", "sign-in:linear", "twice", "many-tools"])
+        let notices = GatewayNotice.notices(list: list, troubles: troubles, address: .on)
+        #expect(notices.map(\.id) == ["answer:sentry", "sign-in:linear", "many-tools"])
         #expect(notices[0].title == "Sentry does not answer" && notices[0].action == .tryNow(key: "sentry") && notices[0].kind == .error)
-        #expect(notices[0].text == "Chatkeep tries again every minute. Until then Claude gets a clear message when it uses a tool of Sentry.")
+        #expect(notices[0].text == "Chatkeep tries again every minute. Until then apps that use the address get a clear message when they use a tool of Sentry.")
         #expect(notices[1].title == "Linear has to sign in again" && notices[1].actionTitle == "Sign In…")
-        #expect(notices[2].title == "Cloudflare API is also connected in Claude itself, in 3 accounts")
-        #expect(notices[2].text == "Work, Studio and 1 more see its tools twice. Remove it there; the steps are in To Do in Claude.")
-        #expect(notices[2].action == .showTodo && notices[2].actionTitle == "Go to To Do in Claude")
+        #expect(notices[1].text == "Its sign-in could not be renewed. Until then apps that use the address get a clear message when they use a tool of Linear. The other connectors go on.")
         // Cloudflare API 12, Sentry 70, Docs 2: Linear is stopped and Plane is off.
-        #expect(notices[3].title == "84 tools go to Claude" && notices[3].action == .chooseTools(key: "sentry"))
+        #expect(notices[2].title == "84 tools are handed on" && notices[2].action == .chooseTools(key: "sentry"))
+        #expect(notices[2].text.hasPrefix("An app that uses the address reads the list of tools in every chat"))
+        // An address that is on but does not answer still hands them on once it answers.
+        #expect(GatewayNotice.notices(list: list, troubles: [:], address: .notAnswering).map(\.id) == ["many-tools"])
 
-        let keychain = GatewayNotice.notices(list: list, app: .gone, troubles: ["sentry": .keychain], showsRestart: false, label: label)
-        #expect(keychain.map(\.id) == ["keychain", "gone"])
+        // While the address is off, or not read yet, no tool is handed on.
+        let keychain = GatewayNotice.notices(list: list, troubles: ["sentry": .keychain], address: .off)
+        #expect(keychain.map(\.id) == ["keychain"])
         #expect(keychain[0].title == "Chatkeep could not read its sign-ins from the Keychain" && keychain[0].action == .tryAgain)
-        #expect(keychain[1].title == "Chatkeep is no longer in the Claude app" && keychain[1].actionTitle == "Add Again…")
+        #expect(keychain[0].text == "Without them it hands no tools on at the address. Unlock the Keychain of this Mac and try again.")
+        #expect(GatewayNotice.notices(list: list, troubles: [:], address: .off).isEmpty)
 
-        // Never in the Claude app: the page does not ask for it, the address is the way in.
-        #expect(GatewayNotice.notices(list: list, app: .notYet, troubles: [:], showsRestart: true, label: label).isEmpty)
-        #expect(GatewayNotice.notices(list: list, app: .noDesktopApp, troubles: [:], showsRestart: false, label: label).isEmpty)
-        let restart = GatewayNotice.notices(list: list, app: .ready, troubles: [:], showsRestart: true, label: label)
-        #expect(restart.first?.title == "Quit the Claude app and open it again" && restart.first?.dismissible == true)
+        // Nothing is double any more: a connector that accounts also connect in Claude gets no notice.
+        #expect(!GatewayNotice.notices(list: list, troubles: [:], address: .on).contains { $0.id == "twice" })
 
         var key = list
         key.connectors = [try connector("internal_tracker")]
-        #expect(GatewayNotice.notices(list: key, app: .ready, troubles: ["internal_tracker": .keyRefused], showsRestart: false, label: label).first?.actionTitle == "Change Key…")
-    }
-
-    @Test func theRestartNoticeGoesOnceTheAppWasQuit() {
-        #expect(GatewayNotice.showsRestart(installedThisRun: true, dismissed: false, quitSinceInstall: false))
-        #expect(!GatewayNotice.showsRestart(installedThisRun: true, dismissed: true, quitSinceInstall: false))
-        #expect(!GatewayNotice.showsRestart(installedThisRun: true, dismissed: false, quitSinceInstall: true))
-        #expect(!GatewayNotice.showsRestart(installedThisRun: false, dismissed: false, quitSinceInstall: false))
+        #expect(GatewayNotice.notices(list: key, troubles: ["internal_tracker": .keyRefused], address: .on).first?.actionTitle == "Change Key…")
     }
 
     @Test func whyAnActionCannotRun() throws {
@@ -374,8 +383,6 @@ struct GatewayTests {
         #expect(anthropic.shownAddress.url == nil && hooks.shownAddress.masked)
 
         #expect(ConnectorActions.refreshProblem(isRefreshing: true) != nil && ConnectorActions.refreshProblem(isRefreshing: false) == nil)
-        #expect(ConnectorActions.installProblem(.ready) == "Chatkeep is in the Claude app already.")
-        #expect(ConnectorActions.installProblem(.gone) == nil && ConnectorActions.installProblem(.notYet) == nil)
         #expect(ConnectorActions.addProblem(list: nil) != nil && ConnectorActions.addProblem(list: list) == nil)
 
         let staff = ConnectorRow.inClaude(try #require(claude.connectors.first { $0.name == "Staff MCP" }))
@@ -422,9 +429,6 @@ struct GatewayTests {
         #expect(GatewayKeyFailure(refused("key_refused"), name: "Internal tracker") == .key("Internal tracker does not accept this key."))
         #expect(GatewayKeyFailure(refused("unreachable"), name: "T") == .unreachable)
         #expect(GatewayKeyFailure(ChatkeepError(kind: .missingArgument, message: "m"), name: "T") == .other)
-
-        #expect(GatewayInstallFailure.words(refused("no_desktop_app")).title == "The Claude app was not found on this Mac")
-        #expect(GatewayInstallFailure.words(ChatkeepError(kind: .failed, message: "Disk full.", hint: "Free some room.")) == ("Disk full.", "Free some room."))
     }
 
     @Test func chooseTools() throws {
@@ -454,42 +458,25 @@ struct GatewayTests {
 
     // MARK: - To Do in Claude
 
-    @Test func toDoDropsAddsThroughTheGatewayAndAsksToRemoveDoubles() throws {
+    @Test func toDoDropsAddsThroughTheGateway() throws {
         let todo = try #require(try Fixture.decode("claude-connectors-todo", as: TodoList.self).data)
         var list = try several()
         list.connectors[1].urlShown = "https://staff-mcp.example.com/mcp/"
 
-        let adjusted = GatewayTodo.adjust(todo, gateway: list, app: .ready) { $0 == self.work }
+        let adjusted = GatewayTodo.adjust(todo, gateway: list)
         let homeItems = try #require(adjusted.accounts.first { $0.member == home }).items
         // Staff MCP goes through Chatkeep now: no account has to add it.
-        #expect(!homeItems.contains { $0.name == "Staff MCP" })
-        #expect(homeItems.map(\.title) == ["Add connector \u{201C}Tracker\u{201D}", "Remove connector \u{201C}Cloudflare\u{201D}"])
-        let step = try #require(homeItems.last)
-        #expect(step.reason == "It goes through Chatkeep now, so its tools show twice.")
-        #expect(step.url == "https://mcp.cloudflare.example/mcp?..." && step.copyableURL == nil)
-        #expect(step.webLink == ClaudeSettingsPage.connectors.webURL && step.appLink == ClaudeSettingsPage.connectors.appURL)
-        let spareItems = try #require(adjusted.accounts.first { $0.member == spare }).items
-        #expect(spareItems.map(\.name) == ["CF"])
-        // Plane is switched off, so Work and Studio do not see it twice.
-        #expect(!adjusted.accounts.flatMap(\.items).contains { $0.name == "Plane" })
-        #expect(adjusted.count == todo.count - 1 + 3)
+        #expect(homeItems.map(\.title) == ["Add connector \u{201C}Tracker\u{201D}"])
+        // Nothing is double any more: an account that also connects a gateway connector in
+        // Claude gets no step to remove it, and no account gets a card of its own for that.
+        #expect(!adjusted.accounts.flatMap(\.items).contains { $0.action == .remove && $0.name == "Cloudflare" })
+        #expect(adjusted.accounts.map(\.member) == todo.accounts.map(\.member))
+        #expect(try #require(adjusted.accounts.first { $0.member == spare }).items.isEmpty)
+        #expect(adjusted.count == todo.count - 1)
         #expect(adjusted.unknownAccounts == todo.unknownAccounts)
 
-        // Until Claude gets the tools through Chatkeep, nothing shows twice.
-        #expect(GatewayTodo.adjust(todo, gateway: list, app: .notYet) { _ in true }.count == todo.count - 1)
-        #expect(GatewayTodo.adjust(todo, gateway: nil, app: nil) { _ in true } == todo)
-
-        // An account no to-do list names gets a card of its own.
-        let alone = GatewayTodo.adjust(TodoList(), gateway: list, app: .ready) { $0 == self.work }
-        #expect(alone.accounts.map(\.member) == [work, home, spare])
-        #expect(alone.accounts.map(\.signedIn) == [true, false, false])
-        #expect(alone.accounts[0].account == "310c27f1-df40-42ae-b1c7-e12574811802")
-        #expect(alone.accounts[0].organization == "d68212da-94ca-4311-9743-1c72b0f9362b")
-        #expect(alone.accounts[0].label == "Work")
-
-        // A step that is there already is not added twice.
-        let again = GatewayTodo.adjust(adjusted, gateway: list, app: .ready) { _ in true }
-        #expect(again.count == adjusted.count)
+        #expect(GatewayTodo.adjust(todo, gateway: nil) == todo)
+        #expect(GatewayTodo.adjust(TodoList(), gateway: list) == TodoList())
     }
 
     @Test func theToDoNoticeCountsAccounts() {

@@ -10,7 +10,7 @@ use super::local::{self, Status};
 use super::ops::{self, Overview};
 use super::refresh::Refreshed;
 use super::store::{Auth, Connector, State, Store};
-use super::{Ctx, app, names, serve};
+use super::{Ctx, app, names};
 use crate::claude::Runtime;
 use crate::claude::connectors::age;
 use crate::cli::Outcome;
@@ -113,20 +113,15 @@ pub fn gateway(rt: &Runtime, args: GatewayArgs) -> Result<Outcome> {
             Theme::stdout(),
             &ops::refresh(rt, args.key.as_deref())?,
         ))),
-        GatewayAction::Install(_) => {
+        GatewayAction::Uninstall(_) => {
             confirm(
                 rt,
-                "Add Chatkeep to the Claude app's settings, so it starts the gateway?",
+                "Remove the entry Chatkeep that an older version of chatkeep put in the Claude app's settings?",
             )?;
-            let changed = app::install(&rt.layout, &rt.layout.chatkeep_home, rt.dry_run)?;
+            let changed = app::uninstall(&rt.layout, &rt.layout.chatkeep_home, rt.dry_run)?;
             if !rt.dry_run && !rt.quiet && !changed.report.applied.is_empty() {
                 ui::hint(NEXT_STEP);
             }
-            Ok(finished(rt, "Gateway install", changed.report))
-        }
-        GatewayAction::Uninstall(_) => {
-            confirm(rt, "Take Chatkeep out of the Claude app's settings?")?;
-            let changed = app::uninstall(&rt.layout, &rt.layout.chatkeep_home, rt.dry_run)?;
             Ok(finished(rt, "Gateway uninstall", changed.report))
         }
         GatewayAction::Address(args) => address_command(rt, args.action()),
@@ -253,19 +248,22 @@ fn address_text(theme: Theme, status: &Status) -> String {
 pub const NEXT_STEP: &str =
     "Quit the Claude app and open it again: it reads its settings when it starts.";
 
-/// Serve MCP on this process's stdin and stdout, or with `--http` at the gateway's address
-/// until the process is stopped.
+/// Why `serve` without `--http` refuses. Only an entry an older version of chatkeep put in the
+/// Claude app's settings starts it that way.
+pub const SERVE_NEEDS_HTTP: &str = "The gateway is no longer started by the Claude app: use its address (chatkeep claude gateway address). chatkeep claude gateway uninstall removes the old entry from the Claude app.";
+
+/// The refusal of `serve` without `--http`, or `None` when it may serve.
+pub fn serve_refusal(args: &ServeArgs) -> Option<anyhow::Error> {
+    (!args.http).then(|| ui::reasoned("serve_needs_http", SERVE_NEEDS_HTTP))
+}
+
+/// Serve MCP at the gateway's address until the process is stopped. Without `--http` it
+/// refuses: see [`SERVE_NEEDS_HTTP`].
 pub fn run_serve(rt: &Runtime, args: &ServeArgs) -> Result<()> {
-    let ctx = Ctx::of(rt);
-    if !args.http {
-        serve::serve(
-            ctx,
-            std::io::stdin().lock(),
-            std::io::stdout(),
-            serve::Settings::default(),
-        );
-        return Ok(());
+    if let Some(refusal) = serve_refusal(args) {
+        return Err(refusal);
     }
+    let ctx = Ctx::of(rt);
     let settings = Address::ensure(&ctx.home)?;
     let port = args.port.unwrap_or(settings.port);
     let endpoint = Endpoint::bind(ctx, port, endpoint::Settings::default())?;
@@ -344,31 +342,16 @@ fn render(theme: Theme, overview: &Overview) -> String {
             out.push_str(&format!(
                 "    {}\n",
                 theme.dim(format!(
-                    "also a connector in Claude for {}: its tools show twice there",
+                    "also a connector in Claude for {}: an app that has both shows its tools twice",
                     labels.join(", ")
                 ))
             ));
         }
     }
-    let line = match (
-        &overview.app.config,
-        overview.app.installed,
-        overview.app.points_here,
-    ) {
-        (None, _, _) => "The Claude desktop app was not found.".to_string(),
-        (Some(_), false, _) => {
-            "The Claude app does not start the gateway yet: chatkeep claude gateway install"
-                .to_string()
-        }
-        (Some(_), true, true) => {
-            "The Claude app starts the gateway with this chatkeep.".to_string()
-        }
-        (Some(_), true, false) => format!(
-            "The Claude app starts another chatkeep ({}): chatkeep claude gateway install points it here.",
-            overview.app.command.as_deref().unwrap_or("unknown")
-        ),
-    };
-    out.push_str(&ui::info_line(theme, &line));
+    out.push_str(&ui::info_line(
+        theme,
+        "Apps that use the gateway's address get these tools: chatkeep claude gateway address shows it.",
+    ));
     out.push('\n');
     if !overview.keychain {
         out.push_str(&ui::info_line(

@@ -115,7 +115,7 @@ pub struct Connector {
 }
 
 impl Connector {
-    /// Whether its tools go to Claude: it is on and can be used.
+    /// Whether the gateway hands its tools on: it is on and can be used.
     pub fn listed(&self) -> bool {
         self.enabled && self.state == State::Ready
     }

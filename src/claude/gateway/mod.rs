@@ -1,17 +1,17 @@
-//! The gateway: chatkeep as one local MCP server that the Claude desktop app starts. Behind
-//! it chatkeep connects to the user's remote MCP servers (connectors, over streamable HTTP),
-//! signs in to each of them itself, and hands their tools on to Claude. A server in the app's
-//! `claude_desktop_config.json` belongs to this computer, not to an account, so a connector
-//! added once here reaches every account of the app.
+//! The gateway: chatkeep as one local MCP server at one address on this computer
+//! (`serve --http`). Behind it chatkeep connects to the user's remote MCP servers
+//! (connectors, over streamable HTTP), signs in to each of them itself, and hands their tools
+//! on to the apps that use its address: Claude Code in a terminal, Cursor and others. A
+//! connector added once here reaches every one of them. The address holds a key of its own,
+//! kept in `gateway/address.json` (see [`address`]).
 //!
 //! The gateway keeps only sign-ins chatkeep obtained itself: the tokens of its own sign-ins
 //! and the keys the user gave it, in the macOS login Keychain under chatkeep's own
 //! service name. It never reads the Claude app's tokens, cookies or Keychain entries; what
 //! `connectors` says about those stays true. The list of connectors holds no secret.
 //!
-//! The same gateway also answers as one address on this computer (`serve --http`), for MCP
-//! clients other than the app: Claude Code in a terminal, Cursor and the like. That address
-//! holds a key of its own, kept in `gateway/address.json` (see [`address`]).
+//! An older version of chatkeep also put an entry in the Claude app's settings that made the
+//! app start the gateway; [`app`] only takes that entry out again.
 
 pub mod address;
 pub mod app;

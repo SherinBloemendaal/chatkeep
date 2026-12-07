@@ -279,8 +279,6 @@ struct MenuCommands: Commands {
         case .connectors:
             app.connectors.loadAll()
             app.connectors.refreshGateway()
-            // The notice to open the Claude app again goes once the app was quit.
-            app.accounts.loadList()
         case .plugins: app.connectors.loadAll()
         case .todo:
             app.connectors.loadAll()

@@ -1,24 +1,5 @@
 import Foundation
 
-/// Whether the Claude app starts Chatkeep, as the Connectors page tells it.
-public enum GatewayAppState: Sendable, Hashable {
-    /// The app's settings start this very Chatkeep.
-    case ready
-    /// Chatkeep was never added, as far as this app remembers.
-    case notYet
-    /// Chatkeep was in the app, and its line is gone or starts another chatkeep.
-    case gone
-    /// The Claude app was not found on this Mac.
-    case noDesktopApp
-
-    /// `wasInstalled`: this app once saw Chatkeep in the Claude app (its own preference).
-    public static func of(_ app: GatewayApp, wasInstalled: Bool) -> Self {
-        if app.installed, app.pointsHere { return .ready }
-        guard app.configPath != nil else { return .noDesktopApp }
-        return app.installed || wasInstalled ? .gone : .notYet
-    }
-}
-
 /// What is wrong with a connector of the gateway now.
 public enum GatewayTrouble: Sendable, Hashable {
     /// The sign-in ran out and could not be renewed, or the server refused it.
@@ -51,7 +32,7 @@ public enum GatewayTrouble: Sendable, Hashable {
         }
     }
 
-    /// Whether Claude gets no tools of it until the user acts.
+    /// Whether none of its tools are handed on until the user acts.
     public var stopsTheTools: Bool {
         switch self {
         case .signInRanOut, .noKey, .keyRefused, .keychain: true
@@ -243,23 +224,29 @@ public enum ConnectorCells {
         return connector.toolsTotal == 1 ? "1 on" : "All \(connector.toolsTotal) on"
     }
 
-    /// Whether Claude gets its tools through Chatkeep now, and if not, why.
-    public static func inClaude(_ row: ConnectorRow, trouble: GatewayTrouble?, app: GatewayAppState) -> GatewayChip {
+    /// Whether its tools are handed on at the address now, and if not, why. `address` is the
+    /// state of the address; while it is not known yet, `.off`.
+    public static func handedOn(_ row: ConnectorRow, trouble: GatewayTrouble?, address: GatewayAddressPart.Status) -> GatewayChip {
         guard let connector = row.gateway else {
             return GatewayChip("Per account, in Claude", .plain, help: "Each account connects it itself, in Claude.")
         }
         if !connector.enabled {
-            return GatewayChip("Switched off", .plain, help: "Claude gets none of its tools. Its sign-in is kept.")
+            return GatewayChip("Switched off", .plain, help: "None of its tools are handed on. Its sign-in is kept.")
         }
         if connector.state == .signedOut {
             return GatewayChip("Not yet", .plain, help: connector.auth == .key ? "Give Chatkeep its key first." : "Sign in to it first.")
         }
-        if app != .ready {
-            return GatewayChip("Not yet", .plain, help: "Chatkeep is not in the Claude app.")
+        switch address {
+        case .off:
+            return GatewayChip("Address off", .plain, help: "Turn on the address first. Until then no app gets its tools.")
+        case .notAnswering:
+            return GatewayChip("Address not answering", .failure, symbol: "exclamationmark.octagon.fill", help: "Nothing answers at the address now, so no app gets its tools.")
+        case .on:
+            break
         }
         switch trouble {
         case .signInRanOut?, .noKey?, .keyRefused?:
-            return GatewayChip("Stopped", .warning, symbol: "exclamationmark.triangle.fill", help: "Claude gets a clear message instead of its tools until you sign in again.")
+            return GatewayChip("Stopped", .warning, symbol: "exclamationmark.triangle.fill", help: "Apps that use the address get a clear message instead of its tools until you sign in again.")
         case .keychain?:
             return GatewayChip("Stopped", .warning, symbol: "exclamationmark.triangle.fill", help: "The Keychain refused to give Chatkeep the sign-in.")
         case .notAnswering?:
@@ -267,7 +254,7 @@ public enum ConnectorCells {
         case .failing(let message)?:
             return GatewayChip("Gives an error", .failure, symbol: "exclamationmark.octagon.fill", help: message)
         case nil:
-            return GatewayChip("Through Chatkeep", .good, symbol: "checkmark", help: "Every account of the Claude app on this Mac gets its tools.")
+            return GatewayChip("At the address", .good, symbol: "checkmark", help: "Apps that use the address get its tools.")
         }
     }
 
@@ -277,7 +264,6 @@ public enum ConnectorCells {
     public static func strip(
         _ row: ConnectorRow,
         trouble: GatewayTrouble?,
-        app: GatewayAppState,
         renewable: Bool?,
         label: (String) -> String,
         time: (Date) -> String
@@ -298,7 +284,7 @@ public enum ConnectorCells {
             }
             chips.append(GatewayChip(count, .plain))
         }
-        chips.append(GatewayChip("In Claude: \(connector.prefix)__…", .plain, help: "In Claude its tools are called \(connector.prefix)__ and their own name."))
+        chips.append(GatewayChip("Tools start with \(connector.prefix)__", .plain, help: "At the address its tools are called \(connector.prefix)__ and their own name."))
         switch trouble {
         case .notAnswering(let since)?:
             chips.append(GatewayChip(since.map { "No answer since \(time($0))" } ?? "No answer", .failure, symbol: "exclamationmark.octagon.fill"))
@@ -313,15 +299,6 @@ public enum ConnectorCells {
         }
         if !connector.enabled {
             chips.append(GatewayChip("Switched off", .plain))
-        }
-        let twice = twiceIn(connector, app: app, label: label)
-        if !twice.isEmpty {
-            chips.append(GatewayChip(
-                "Twice in \(AccountNames.short(twice))",
-                .warning,
-                symbol: "exclamationmark.triangle.fill",
-                help: "\(NameList.sentence(twice)) also connect it in Claude itself, so they see its tools twice."
-            ))
         }
         return chips
     }
@@ -341,18 +318,8 @@ public enum ConnectorCells {
         }
         chips.append(connector.urlMasked
             ? GatewayChip("Part of its address is hidden", .plain, help: "Chatkeep hides part of the address because it may hold a secret. Copy it from Claude to add it here.")
-            : GatewayChip("Add it to Chatkeep and every account gets it", .plain))
+            : GatewayChip("Add it to Chatkeep to hand it on at the address", .plain))
         return chips
-    }
-
-    /// The accounts that see the tools of a connector twice: it goes through Chatkeep and they
-    /// connect its address in Claude too. Only while Claude gets its tools through Chatkeep.
-    public static func twiceIn(_ connector: GatewayConnector, app: GatewayAppState, label: (String) -> String) -> [String] {
-        guard app == .ready, connector.listed else { return [] }
-        var seen = Set<String>()
-        return connector.alsoInClaude.compactMap { also in
-            seen.insert(also.member).inserted ? label(also.member) : nil
-        }
     }
 }
 
@@ -366,7 +333,6 @@ public struct GatewayNotice: Sendable, Hashable, Identifiable {
 
     /// What the notice's button does.
     public enum Action: Sendable, Hashable {
-        case install
         /// Sign in, or give a key, to this connector.
         case signIn(key: String)
         /// Ask this connector for its tools now.
@@ -374,7 +340,6 @@ public struct GatewayNotice: Sendable, Hashable, Identifiable {
         /// Ask every connector again.
         case tryAgain
         case chooseTools(key: String)
-        case showTodo
     }
 
     public var id: String
@@ -385,20 +350,17 @@ public struct GatewayNotice: Sendable, Hashable, Identifiable {
     public var actionTitle: String?
     /// Why the button cannot be used; `nil` when it can.
     public var actionProblem: String?
-    /// Whether the user can close it.
-    public var dismissible = false
 
     /// Above this many tools on in total, the page suggests switching some off.
     public static let manyTools = 80
 
     /// Every notice the page shows, most urgent first: what stops the whole gateway, then
-    /// what stops one connector, then advice.
+    /// what stops one connector, then advice. `address` is the state of the address; while it
+    /// is not known yet, `.off`.
     public static func notices(
         list: GatewayList,
-        app: GatewayAppState,
         troubles: [String: GatewayTrouble],
-        showsRestart: Bool,
-        label: (String) -> String
+        address: GatewayAddressPart.Status
     ) -> [GatewayNotice] {
         var notices: [GatewayNotice] = []
         let connectors = list.connectors
@@ -406,31 +368,9 @@ public struct GatewayNotice: Sendable, Hashable, Identifiable {
             notices.append(GatewayNotice(
                 id: "keychain", kind: .error,
                 title: "Chatkeep could not read its sign-ins from the Keychain",
-                text: "Without them it hands no tools on to Claude. Unlock the Keychain of this Mac and try again.",
+                text: "Without them it hands no tools on at the address. Unlock the Keychain of this Mac and try again.",
                 action: .tryAgain, actionTitle: "Try Again"
             ))
-        }
-        switch app {
-        case .ready:
-            if showsRestart {
-                notices.append(GatewayNotice(
-                    id: "restart", kind: .decide,
-                    title: "Quit the Claude app and open it again",
-                    text: "The Claude app loads Chatkeep when it starts. Chatkeep does not quit the app for you.",
-                    dismissible: true
-                ))
-            }
-        case .gone:
-            notices.append(GatewayNotice(
-                id: "gone", kind: .error,
-                title: "Chatkeep is no longer in the Claude app",
-                text: "Its line is gone from the settings of the app, so Claude has none of these tools now. Your connectors and sign-ins here are kept.",
-                action: .install, actionTitle: "Add Again…"
-            ))
-        case .notYet, .noDesktopApp:
-            // Never in the Claude app: no notice. The address is the way in, and the Address
-            // part of the page shows its state.
-            break
         }
         for connector in connectors {
             switch troubles[connector.key] {
@@ -438,77 +378,52 @@ public struct GatewayNotice: Sendable, Hashable, Identifiable {
                 notices.append(GatewayNotice(
                     id: "sign-in:\(connector.key)", kind: .decide,
                     title: "\(connector.name) has to sign in again",
-                    text: "Its sign-in could not be renewed. Until then Claude gets a clear message when it uses a tool of \(connector.name). The other connectors go on.",
+                    text: "Its sign-in could not be renewed. Until then apps that use the address get a clear message when they use a tool of \(connector.name). The other connectors go on.",
                     action: .signIn(key: connector.key), actionTitle: ConnectorCells.signInButton(connector)
                 ))
             case .noKey?:
                 notices.append(GatewayNotice(
                     id: "no-key:\(connector.key)", kind: .decide,
                     title: "\(connector.name) has no key any more",
-                    text: "Chatkeep did not find its key in the Keychain. Until it has one, Claude gets a clear message when it uses a tool of \(connector.name). The other connectors go on.",
+                    text: "Chatkeep did not find its key in the Keychain. Until it has one, apps that use the address get a clear message when they use a tool of \(connector.name). The other connectors go on.",
                     action: .signIn(key: connector.key), actionTitle: "Add Key…"
                 ))
             case .keyRefused?:
                 notices.append(GatewayNotice(
                     id: "key:\(connector.key)", kind: .decide,
                     title: "\(connector.name) does not accept its key any more",
-                    text: "Until it has a new key, Claude gets a clear message when it uses a tool of \(connector.name). The other connectors go on.",
+                    text: "Until it has a new key, apps that use the address get a clear message when they use a tool of \(connector.name). The other connectors go on.",
                     action: .signIn(key: connector.key), actionTitle: "Change Key…"
                 ))
             case .notAnswering?:
                 notices.append(GatewayNotice(
                     id: "answer:\(connector.key)", kind: .error,
                     title: "\(connector.name) does not answer",
-                    text: "Chatkeep tries again every minute. Until then Claude gets a clear message when it uses a tool of \(connector.name).",
+                    text: "Chatkeep tries again every minute. Until then apps that use the address get a clear message when they use a tool of \(connector.name).",
                     action: .tryNow(key: connector.key), actionTitle: "Try Now"
                 ))
             case .keychain?, .failing?, nil:
                 break
             }
         }
-        let twice = connectors.filter { !ConnectorCells.twiceIn($0, app: app, label: label).isEmpty }
-        if twice.count == 1, let connector = twice.first {
-            let accounts = ConnectorCells.twiceIn(connector, app: app, label: label)
-            let count = accounts.count == 1 ? "1 account" : "\(accounts.count) accounts"
-            notices.append(GatewayNotice(
-                id: "twice", kind: .decide,
-                title: "\(connector.name) is also connected in Claude itself, in \(count)",
-                text: "\(NameList.sentence(accounts)) \(accounts.count == 1 ? "sees" : "see") its tools twice. Remove it there; the steps are in To Do in Claude.",
-                action: .showTodo, actionTitle: "Go to To Do in Claude"
-            ))
-        } else if twice.count > 1 {
-            notices.append(GatewayNotice(
-                id: "twice", kind: .decide,
-                title: "\(twice.count) connectors are also connected in Claude itself",
-                text: "Accounts that connect them there see their tools twice. Remove them there; the steps are in To Do in Claude.",
-                action: .showTodo, actionTitle: "Go to To Do in Claude"
-            ))
-        }
-        let listed = app == .ready ? connectors.filter(\.listed) : []
+        let listed = address == .off ? [] : connectors.filter(\.listed)
         let total = listed.reduce(0) { $0 + $1.toolsEnabled }
         if total > manyTools, let most = listed.max(by: { $0.toolsEnabled < $1.toolsEnabled }) {
             notices.append(GatewayNotice(
                 id: "many-tools", kind: .wait,
-                title: "\(total) tools go to Claude",
-                text: "Claude reads the list of tools in every chat, so a long list makes chats slower and more costly. Switch off what you do not use.",
+                title: "\(total) tools are handed on",
+                text: "An app that uses the address reads the list of tools in every chat, so a long list makes chats slower and more costly. Switch off what you do not use.",
                 action: .chooseTools(key: most.key), actionTitle: "Choose Tools…"
             ))
         }
         return notices
     }
 
-    /// Whether the notice to quit and open the Claude app shows: after an install in this run,
-    /// until the user closes it or the app was seen quit since (it then loads Chatkeep when it
-    /// starts, so there is nothing left to say).
-    public static func showsRestart(installedThisRun: Bool, dismissed: Bool, quitSinceInstall: Bool) -> Bool {
-        installedThisRun && !dismissed && !quitSinceInstall
-    }
 }
 
 /// The actions of the Connectors page, and why one cannot be used now.
 public enum ConnectorActions {
     static let selectFirst = "Select a connector first."
-    static let noDesktopApp = "The Claude app was not found on this Mac."
 
     /// Why a row is not one Chatkeep can change; `nil` for a connector of the gateway.
     static func notOurs(_ row: ConnectorRow?) -> String? {
@@ -586,15 +501,6 @@ public enum ConnectorActions {
 
     public static func refreshProblem(isRefreshing: Bool) -> String? {
         isRefreshing ? "Chatkeep is asking each service for its tools." : nil
-    }
-
-    public static func installProblem(_ app: GatewayAppState?) -> String? {
-        switch app {
-        case nil: "Chatkeep is still reading its connectors."
-        case .ready?: "Chatkeep is in the Claude app already."
-        case .noDesktopApp?: noDesktopApp
-        case .notYet?, .gone?: nil
-        }
     }
 
     /// The name and address Add Connector starts with: those of a connector of Claude

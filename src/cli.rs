@@ -962,8 +962,9 @@ pub fn dispatch_with(cli: Cli, tools: &Tools) -> Result<()> {
     if matches!(command, Command::Update) {
         return crate::update::run_update();
     }
-    // The Claude app waits for the gateway to answer: nothing may come before it, not even
-    // the update check, and it is no command to keep in the history.
+    // The gateway runs until it is stopped, often in the background: nothing may come before
+    // it, not even the update check, and it is no command to keep in the history. Without
+    // --http it refuses before it reads anything.
     if let Command::Claude(ClaudeArgs {
         command:
             ClaudeCommand::Gateway(GatewayArgs {
@@ -971,6 +972,9 @@ pub fn dispatch_with(cli: Cli, tools: &Tools) -> Result<()> {
             }),
     }) = &command
     {
+        if let Some(refusal) = crate::claude::gateway::cmd::serve_refusal(args) {
+            return Err(refusal);
+        }
         return crate::claude::gateway::cmd::run_serve(&tools.gateway_runtime()?, args);
     }
     crate::update::notify_if_outdated();

@@ -1,6 +1,6 @@
 import Foundation
 
-/// `claude gateway`: Chatkeep as one MCP server in the Claude app, with the user's own
+/// `claude gateway`: Chatkeep as one MCP server at an address on this Mac, with the user's own
 /// connectors behind it. Values go in `--option=value` form and the connector's key behind
 /// `--`, so a value that starts with a dash is never read as a flag. A key for `set-key` never
 /// stands in the arguments: it goes on stdin (`ChatkeepRunner.run(_:input:)`).
@@ -30,7 +30,7 @@ extension CLI {
         gatewayWrite("remove", key)
     }
 
-    /// Whether Claude gets the connector's tools. Off keeps its sign-in.
+    /// Whether the connector's tools are handed on. Off keeps its sign-in.
     public static func switchGatewayConnector(_ key: String, on: Bool) -> WriteCommand<GatewayReport> {
         gatewayWrite(on ? "on" : "off", key)
     }
@@ -63,16 +63,6 @@ extension CLI {
 
     public static func signOutGateway(_ key: String) -> WriteCommand<GatewayReport> {
         gatewayWrite("sign-out", key)
-    }
-
-    /// Adds Chatkeep to the settings of the Claude app, or points an entry that starts another
-    /// chatkeep at this one.
-    public static func installGateway() -> WriteCommand<GatewayAppReport> {
-        WriteCommand(arguments: Arguments(words: ["claude", "gateway", "install"]))
-    }
-
-    public static func uninstallGateway() -> WriteCommand<GatewayAppReport> {
-        WriteCommand(arguments: Arguments(words: ["claude", "gateway", "uninstall"]))
     }
 
     /// The gateway's own address and its background service. The answer holds the key: it is

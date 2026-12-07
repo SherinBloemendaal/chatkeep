@@ -44,35 +44,12 @@ public enum GatewayState: TolerantValue {
     }
 }
 
-/// The entry `Chatkeep` in the Claude app's settings.
-public struct GatewayApp: Codable, Sendable, Hashable {
-    /// The app's `claude_desktop_config.json`; `nil` when the desktop app was not found.
-    public var configPath: String?
-    public var installed: Bool
-    /// Whether the entry starts this very chatkeep.
-    public var pointsHere: Bool
-    /// The program the entry starts.
-    public var command: String?
-    /// This chatkeep, as `install` writes it.
-    public var binary: String?
-    public var args: [String]
-
-    public init(configPath: String?, installed: Bool, pointsHere: Bool, command: String? = nil, binary: String? = nil, args: [String] = ["claude", "gateway", "serve"]) {
-        self.configPath = configPath
-        self.installed = installed
-        self.pointsHere = pointsHere
-        self.command = command
-        self.binary = binary
-        self.args = args
-    }
-}
-
-/// One connector of the gateway: a remote MCP server Chatkeep signs in to and hands on to Claude.
+/// One connector of the gateway: a remote MCP server Chatkeep signs in to and hands on at the address.
 public struct GatewayConnector: Codable, Sendable, Hashable, Identifiable {
     public struct Tool: Codable, Sendable, Hashable, Identifiable {
         /// Its name on the server: what `tools --only` takes.
         public var name: String
-        /// Its name in Claude: `<prefix>__<tool>`.
+        /// Its name at the address: `<prefix>__<tool>`.
         public var exposedName: String
         public var title: String?
         public var description: String?
@@ -114,7 +91,7 @@ public struct GatewayConnector: Codable, Sendable, Hashable, Identifiable {
         public var renewable: Bool?
     }
 
-    /// An account that connects the same address itself, in Claude, so it sees its tools twice.
+    /// An account that connects the same address itself, in Claude.
     public struct AlsoIn: Codable, Sendable, Hashable {
         /// `account/organization`.
         public var member: String
@@ -137,13 +114,13 @@ public struct GatewayConnector: Codable, Sendable, Hashable, Identifiable {
     /// The address with every part that could be a secret left out.
     public var urlShown: String
     public var urlMasked: Bool
-    /// What its tool names start with in Claude.
+    /// What its tool names start with at the address.
     public var prefix: String
     public var auth: GatewayAuth
     public var state: GatewayState
     /// Whether the user has it on.
     public var enabled: Bool
-    /// Whether Claude gets its tools now.
+    /// Whether its tools are handed on now.
     public var listed: Bool
     public var addedAt: Date?
     public var toolsTotal: Int
@@ -164,7 +141,6 @@ public struct GatewayList: Codable, Sendable, Hashable, ResultPayload {
     public var storePath: String
     /// Whether this system can keep sign-ins.
     public var keychain: Bool
-    public var app: GatewayApp
     public var connectors: [GatewayConnector]
 }
 
@@ -228,30 +204,6 @@ public struct GatewayReport: Sendable, Hashable, Decodable, ReportPayload {
     }
 }
 
-/// `claude gateway install` and `uninstall`: the report and the entry in the Claude app afterwards.
-public struct GatewayAppReport: Sendable, Hashable, Decodable, ReportPayload {
-    public var report: Report
-    public var app: GatewayApp
-    /// Where the old settings were copied; `nil` when nothing was written.
-    public var backupPath: String?
-    /// Quit and open the Claude app again; `nil` in a dry run and when nothing changed.
-    public var nextStep: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case app
-        case backupPath
-        case nextStep
-    }
-
-    public init(from decoder: any Decoder) throws {
-        report = try Report(from: decoder)
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        app = try container.decode(GatewayApp.self, forKey: .app)
-        backupPath = try container.decodeIfPresent(String.self, forKey: .backupPath)
-        nextStep = try container.decodeIfPresent(String.self, forKey: .nextStep)
-    }
-}
-
 /// Why a gateway command was refused, by the stable `error.reason` (or the `reason` of a refresh
 /// entry). A word this app does not know is `other`: the tool's own sentence shows.
 public enum GatewayRefusal: Sendable, Hashable {
@@ -275,8 +227,6 @@ public enum GatewayRefusal: Sendable, Hashable {
     /// The connector is not signed in, or its sign-in ran out and could not be renewed.
     case signInNeeded
     case unknownTool
-    case noDesktopApp
-    case configUnreadable
     /// The Keychain cannot be used: in a refresh on a Mac, a Keychain that refuses.
     case keychainUnavailable
     /// Another program uses the port of the address.
@@ -302,8 +252,6 @@ public enum GatewayRefusal: Sendable, Hashable {
         case "bad_key": .badKey
         case "sign_in_needed": .signInNeeded
         case "unknown_tool": .unknownTool
-        case "no_desktop_app": .noDesktopApp
-        case "config_unreadable": .configUnreadable
         case "keychain_unavailable": .keychainUnavailable
         case "port_taken": .portTaken
         case "address_unreadable": .addressUnreadable

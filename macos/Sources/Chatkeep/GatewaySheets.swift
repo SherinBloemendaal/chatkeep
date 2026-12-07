@@ -89,53 +89,6 @@ struct DialogCancel: View {
     }
 }
 
-// MARK: - Add Chatkeep to the Claude app
-
-/// `claude gateway install`: add Chatkeep to the settings of the Claude app.
-struct InstallGatewaySheet: View {
-    @State private var run = GatewayRun<GatewayAppReport>()
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        GatewayDialog(
-            title: "Add Chatkeep to the Claude App?",
-            help: "Chatkeep keeps a copy of the settings of the Claude app from before this change"
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Chatkeep adds itself to the settings of the Claude app on this Mac. It works in Chat, Cowork and Code, for every account. The other settings of the app stay as they are.")
-                    .fixedSize(horizontal: false, vertical: true)
-                if run.isRunning {
-                    InlineProgress(text: "Adding Chatkeep to the Claude app…")
-                }
-                if let error = run.error {
-                    let words = GatewayInstallFailure.words(error)
-                    DialogFailure(title: words.title, text: words.text, retry: add)
-                }
-            }
-        } buttons: {
-            DialogCancel(busy: run.isRunning) { dismiss() }
-            Button("Add", action: add)
-                .primaryActionStyle()
-                .keyboardShortcut(.defaultAction)
-                .disabled(run.isRunning || run.error != nil)
-                .help(run.error == nil ? "Add Chatkeep to the Claude app" : "Choose Try Again above")
-        }
-        .interactiveDismissDisabled(run.isRunning)
-    }
-
-    private func add() {
-        run.run(CLI.installGateway(), with: app.runner) { response in
-            guard response != nil else { return }
-            app.connectors.noteInstalled()
-            // Whether the Claude app runs tells whether it still has to be opened again.
-            app.accounts.loadList()
-            app.dataChanged()
-            dismiss()
-        }
-    }
-}
-
 // MARK: - Add Connector
 
 /// `claude gateway add`. A connector that needs a sign-in goes straight on to it.
@@ -181,7 +134,7 @@ struct AddGatewayConnectorSheet: View {
     var body: some View {
         GatewayDialog(
             title: "Add Connector",
-            help: "A service with an address of its own: the software of your company or a server of your own. Chatkeep signs in to it and hands its tools on to Claude"
+            help: "A service with an address of its own: the software of your company or a server of your own. Chatkeep signs in to it and hands its tools on through the address"
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 DialogField(title: "Name", error: nameError) {
@@ -390,7 +343,7 @@ struct GatewaySignOutSheet: View {
     var body: some View {
         GatewayDialog(title: "Sign Out of \(connector.name)?") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Chatkeep forgets this \(connector.auth == .key ? "key" : "sign-in") and takes it out of the Keychain. The tools of \(connector.name) leave Claude for every account. The connector stays in this list.")
+                Text("Chatkeep forgets this \(connector.auth == .key ? "key" : "sign-in") and takes it out of the Keychain. Apps that use the address lose the tools of \(connector.name). The connector stays in this list.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let error = run.error { DialogFailure(error, retry: signOut) }
             }
@@ -416,7 +369,7 @@ struct GatewaySignOutSheet: View {
 
 // MARK: - Choose Tools
 
-/// `claude gateway tools --only` (or `--all`): which tools go to Claude. With none on, Save
+/// `claude gateway tools --only` (or `--all`): which tools are handed on. With none on, Save
 /// switches the connector off instead.
 struct GatewayToolsSheet: View {
     let connector: GatewayConnector
@@ -437,7 +390,7 @@ struct GatewayToolsSheet: View {
     var body: some View {
         GatewayDialog(
             title: "Tools of \(connector.name)",
-            help: "Only the tools you leave on go to Claude. In Claude a tool has the name of its connector in front, such as \(example)",
+            help: "Only the tools you leave on are handed on at the address. There a tool has the name of its connector in front, such as \(example)",
             width: 540
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -496,7 +449,7 @@ struct GatewayToolsSheet: View {
 
 // MARK: - Rename
 
-/// `claude gateway rename`: the key stays, the names of its tools in Claude change.
+/// `claude gateway rename`: the key stays, the names of its tools at the address change.
 struct RenameGatewayConnectorSheet: View {
     let connector: GatewayConnector
     @State private var name: String
@@ -532,7 +485,7 @@ struct RenameGatewayConnectorSheet: View {
     var body: some View {
         GatewayDialog(
             title: "Rename \(connector.name)",
-            help: "The name stands in front of its tools in Claude, as in \(example), so a new name gives them new names. A scheduled task that names a tool has to be changed by hand"
+            help: "The name stands in front of its tools at the address, as in \(example), so a new name gives them new names. A scheduled task that names a tool has to be changed by hand"
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 DialogField(title: "Name", error: nameError) {
@@ -597,7 +550,7 @@ struct RemoveGatewayConnectorSheet: View {
         case .none: ""
         case .oauth, .unknown: ", and Chatkeep takes its sign-in out of the Keychain"
         }
-        return "Its tools leave Claude for every account\(keychain). Nothing changes at \(connector.name) itself."
+        return "Apps that use the address lose its tools\(keychain). Nothing changes at \(connector.name) itself."
     }
 
     private func remove() {

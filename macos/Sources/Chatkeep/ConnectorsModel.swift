@@ -23,11 +23,6 @@ final class ConnectorsModel {
     var refreshError: ChatkeepError?
     /// A change made from the page itself (Switch On or Off) that failed.
     var actionError: ChatkeepError?
-    /// Chatkeep was added to the Claude app in this run of the app.
-    private(set) var installedThisRun = false
-    /// The Claude app was seen quit after that.
-    private(set) var quitSinceInstall = false
-    var restartDismissed = false
     private var refreshTask: Task<Void, Never>?
 
     /// The gateway's own address and its background service. It holds the key, so it is kept in
@@ -43,10 +38,6 @@ final class ConnectorsModel {
     /// Whether the page tried that in this run of the app; it never tries twice.
     private var triedTakeover = false
     private var addressTask: Task<Void, Never>?
-
-    /// The app's own memory that Chatkeep was in the Claude app once, so a line that is gone
-    /// later is told apart from one that was never added.
-    private static let wasInstalledKey = "gatewayWasInstalled"
 
     init(runner: ChatkeepRunner) {
         self.runner = runner
@@ -122,6 +113,11 @@ final class ConnectorsModel {
         addressProblem { state, _ in problem(state) }
     }
 
+    /// Whether the address is on and answering; `.off` while it is not read yet.
+    var addressStatus: GatewayAddressPart.Status {
+        address.map(GatewayAddressPart.status) ?? .off
+    }
+
     func copyAddress() {
         if let url = GatewayAddressPart.copyableAddress(address) { Reveal.copy(url) }
     }
@@ -135,7 +131,7 @@ final class ConnectorsModel {
     }
 
     /// The steps left in Claude, also for the sidebar badge before the screens are opened. The
-    /// gateway's list takes part: it removes steps and adds some.
+    /// gateway's list takes part: it removes steps.
     func loadTodo() {
         loadGateway()
         connectorTodo.load(CLI.connectorsTodo(), with: runner) { $0.data }
@@ -144,11 +140,7 @@ final class ConnectorsModel {
 
     /// Reads the gateway's list. It never contacts a server.
     func loadGateway() {
-        gatewayList.load(CLI.gateway(), with: runner, { $0.data }) { list in
-            if GatewayAppState.of(list.app, wasInstalled: true) == .ready {
-                UserDefaults.standard.set(true, forKey: Self.wasInstalledKey)
-            }
-        }
+        gatewayList.load(CLI.gateway(), with: runner) { $0.data }
     }
 
     /// Asks every connector that can be used for its tools, or only `key`, then reads the list
@@ -189,10 +181,6 @@ final class ConnectorsModel {
         gateway?.connectors.first { $0.key == key }
     }
 
-    var appState: GatewayAppState? {
-        gateway.map { GatewayAppState.of($0.app, wasInstalled: UserDefaults.standard.bool(forKey: Self.wasInstalledKey)) }
-    }
-
     /// What is wrong with each connector now, by key.
     var troubles: [String: GatewayTrouble] {
         var troubles: [String: GatewayTrouble] = [:]
@@ -207,33 +195,8 @@ final class ConnectorsModel {
     }
 
     var notices: [GatewayNotice] {
-        guard let gateway, let appState else { return [] }
-        return GatewayNotice.notices(
-            list: gateway,
-            app: appState,
-            troubles: troubles,
-            showsRestart: GatewayNotice.showsRestart(
-                installedThisRun: installedThisRun,
-                dismissed: restartDismissed,
-                quitSinceInstall: quitSinceInstall
-            ),
-            label: label(for:)
-        )
-    }
-
-    /// After Chatkeep was added to the Claude app here.
-    func noteInstalled() {
-        UserDefaults.standard.set(true, forKey: Self.wasInstalledKey)
-        installedThisRun = true
-        restartDismissed = false
-        // A read of the accounts follows; this is what is known until it lands.
-        quitSinceInstall = ClaudeAppOpen.isQuit(accountsModel?.app)
-    }
-
-    /// What `claude accounts ls` says the Claude app does, read after an install: once it is
-    /// quit, it loads Chatkeep when it starts again.
-    func noteClaudeApp(_ app: AccountList.App?) {
-        if installedThisRun, ClaudeAppOpen.isQuit(app) { quitSinceInstall = true }
+        guard let gateway else { return [] }
+        return GatewayNotice.notices(list: gateway, troubles: troubles, address: addressStatus)
     }
 
     /// Switch On or Off, at once: it asks nothing and can be undone the same way.
@@ -249,12 +212,7 @@ final class ConnectorsModel {
     }
 
     var todo: TodoList {
-        let connectors = GatewayTodo.adjust(
-            connectorTodo.value ?? TodoList(),
-            gateway: gateway,
-            app: appState,
-            signedIn: signedIn(_:)
-        )
+        let connectors = GatewayTodo.adjust(connectorTodo.value ?? TodoList(), gateway: gateway)
         return connectors.merging(pluginTodo.value ?? TodoList())
     }
 
@@ -279,12 +237,6 @@ final class ConnectorsModel {
         if let label = accounts.first(where: { $0.member == member })?.label { return label }
         let gatewayLabel = gateway?.connectors.lazy.flatMap(\.alsoInClaude).first { $0.member == member }?.label
         return gatewayLabel ?? Format.shortID(member)
-    }
-
-    /// Whether the Claude app is signed in with an account, as far as any list says.
-    private func signedIn(_ member: String) -> Bool {
-        if let account = connectorList.value?.accounts.first(where: { $0.member == member }) { return account.signedIn }
-        return accountsModel?.accounts.first { $0.member == member }?.signedIn ?? false
     }
 
     /// Whether the tool found no `claude` command, so no plugin can be installed.
@@ -396,11 +348,6 @@ final class ConnectorsModel {
         app.present(connector.auth == .key ? .gatewayKey(connector) : .gatewaySignIn(connector))
     }
 
-    func install(in app: AppModel) {
-        guard ConnectorActions.installProblem(appState) == nil else { return }
-        app.present(.installGateway)
-    }
-
     /// Why an action of the Connectors screen cannot run from the menu bar now.
     func menuProblem(on screen: Screen, _ problem: (ConnectorRow?) -> String?) -> String? {
         screen == .connectors ? problem(selectedRow) : Self.connectorsScreen
@@ -409,8 +356,6 @@ final class ConnectorsModel {
     /// The button of a notice above the table.
     func perform(_ action: GatewayNotice.Action, in app: AppModel) {
         switch action {
-        case .install:
-            install(in: app)
         case .signIn(let key):
             if let connector = gatewayConnector(key) { signIn(connector, in: app) }
         case .tryNow(let key):
@@ -419,8 +364,6 @@ final class ConnectorsModel {
             refreshGateway()
         case .chooseTools(let key):
             if let connector = gatewayConnector(key) { app.present(.gatewayTools(connector)) }
-        case .showTodo:
-            app.screen = .todo
         }
     }
 }
@@ -442,7 +385,6 @@ struct ConnectorsMenu: Commands {
             let signOut = model.menuProblem(on: screen, ConnectorActions.signOutProblem)
             let tools = model.menuProblem(on: screen, ConnectorActions.chooseToolsProblem)
             let change = model.menuProblem(on: screen, ConnectorActions.changeProblem)
-            let install = ConnectorActions.installProblem(model.appState)
             Button(MenuTitle.make("Add Connector…", unavailable: add)) { model.addConnector(in: app) }
                 .disabled(add != nil)
             Button(MenuTitle.make("\(ConnectorActions.signInTitle(row))…", unavailable: signIn)) {
@@ -469,8 +411,6 @@ struct ConnectorsMenu: Commands {
                 if let connector = row?.gateway { app.present(.removeGatewayConnector(connector)) }
             }
             .disabled(change != nil)
-            Button(MenuTitle.make("Add Chatkeep to Claude App…", unavailable: install)) { model.install(in: app) }
-                .disabled(install != nil)
             Menu("Address") {
                 let turnOn = model.addressProblem(GatewayAddressPart.turnOnProblem)
                 let copy = model.addressCopyProblem(GatewayAddressPart.copyAddressProblem)

@@ -215,8 +215,8 @@ pub const GROUPS: &[Group] = &[
                 ("◇", "^"),
                 "claude",
                 &[],
-                "gateway ls|add|sign-in",
-                "One MCP server with your connectors for every account",
+                "gateway ls|add|address",
+                "One address with your connectors, for any MCP app",
             ),
             entry(
                 ("◰", "+"),

@@ -1,14 +1,14 @@
 import ChatkeepKit
 import SwiftUI
 
-/// The connectors Chatkeep hands on to the Claude app, for every account at once, then the ones
-/// that only accounts have in Claude itself. Under the table: what is going on with the
+/// The connectors Chatkeep hands on through one address on this Mac, then the ones that only
+/// accounts have in Claude itself. Under the table: what is going on with the
 /// selected one.
 struct ConnectorsView: View {
     @Bindable var model: ConnectorsModel
     @Environment(AppModel.self) private var app
 
-    static let pageHelp = "The services Chatkeep hands on to the Claude app on this Mac, for every account at once. claude.ai in a browser and Claude on a phone do not see them"
+    static let pageHelp = "The services Chatkeep hands on through one address on this Mac, to Claude Code in a terminal, Cursor and other apps. Below them: connectors that only accounts have in Claude itself"
 
     var body: some View {
         content
@@ -23,9 +23,6 @@ struct ConnectorsView: View {
                 // no service was asked for its tools yet.
                 if !model.connectorList.hasLoaded { model.loadAll() }
                 if !model.hasRefreshed, !model.isRefreshing { model.refreshGateway() }
-            }
-            .onChange(of: app.accounts.app) { _, claudeApp in
-                model.noteClaudeApp(claudeApp)
             }
     }
 
@@ -58,8 +55,7 @@ struct ConnectorsView: View {
                 ForEach(notices) { notice in
                     GatewayNoticeBanner(notice: notice, model: model)
                 }
-                // Next to the state of Chatkeep in the Claude app: the other way in, for the
-                // apps that take an address.
+                // The way in for the apps that take an address.
                 if let state = model.address {
                     GatewayAddressBar(state: state, model: model)
                 }
@@ -78,7 +74,7 @@ struct ConnectorsView: View {
             ContentUnavailableView {
                 Label("No Connectors Yet", systemImage: "powerplug")
             } description: {
-                Text("Add a service once. Chatkeep signs in to it and every account of the Claude app gets its tools.")
+                Text("Add a service once. Chatkeep signs in to it and hands its tools on through the address.")
             } actions: {
                 Button("Add Connector…") { model.addConnector(in: app) }
                     .primaryActionStyle()
@@ -111,7 +107,6 @@ struct ConnectorsView: View {
         ConnectorCells.strip(
             row,
             trouble: model.trouble(of: row),
-            app: model.appState ?? .notYet,
             renewable: row.gateway?.signIn?.renewable,
             label: model.label(for:),
             time: Self.time
@@ -155,8 +150,8 @@ struct ConnectorsView: View {
                 GatewayChipView(chip: ConnectorCells.tools(row))
             }
             .width(min: 100, ideal: 130)
-            TableColumn("In Claude") { row in
-                GatewayChipView(chip: ConnectorCells.inClaude(row, trouble: model.trouble(of: row), app: model.appState ?? .notYet))
+            TableColumn("Handed On") { row in
+                GatewayChipView(chip: ConnectorCells.handedOn(row, trouble: model.trouble(of: row), address: model.addressStatus))
             }
             .width(min: 130, ideal: 160)
         }
@@ -237,8 +232,6 @@ struct ConnectorsView: View {
             ToolbarIconButton("Refresh", systemImage: "arrow.clockwise", problem: ConnectorActions.refreshProblem(isRefreshing: model.isRefreshing)) {
                 model.loadAll()
                 model.refreshGateway()
-                // The notice to open the Claude app again goes once the app was quit.
-                app.accounts.loadList()
             }
         }
     }
@@ -252,19 +245,11 @@ struct GatewayNoticeBanner: View {
 
     var body: some View {
         NoticeBanner(kind: kind, title: notice.title, text: notice.text) {
-            HStack(spacing: 8) {
-                if let action = notice.action, let title = notice.actionTitle {
-                    Button(title) { model.perform(action, in: app) }
-                        .secondaryActionStyle()
-                        .disabled(notice.actionProblem != nil)
-                        .help(notice.actionProblem ?? title)
-                }
-                if notice.dismissible {
-                    Button("Dismiss", systemImage: "xmark") { model.restartDismissed = true }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Hide this message")
-                }
+            if let action = notice.action, let title = notice.actionTitle {
+                Button(title) { model.perform(action, in: app) }
+                    .secondaryActionStyle()
+                    .disabled(notice.actionProblem != nil)
+                    .help(notice.actionProblem ?? title)
             }
         }
     }

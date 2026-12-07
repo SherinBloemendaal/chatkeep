@@ -84,23 +84,11 @@ fn connector(overview: &Overview, connector: &Connector) -> Value {
     })
 }
 
-fn app_entry(entry: &app::Entry) -> Value {
-    json!({
-        "config_path": entry.config.as_deref().map(shape::path),
-        "installed": entry.installed,
-        "points_here": entry.points_here,
-        "command": entry.command,
-        "binary": entry.binary,
-        "args": app::ARGS,
-    })
-}
-
 fn list(rt: &claude::Runtime) -> Result<Value> {
     let overview = Overview::load(rt)?;
     Ok(json!({
         "store_path": shape::path(&store::path(&rt.layout.chatkeep_home)),
         "keychain": overview.keychain,
-        "app": app_entry(&overview.app),
         "connectors": overview
             .store
             .connectors
@@ -216,24 +204,13 @@ pub fn gateway(rt: &claude::Runtime, args: GatewayArgs) -> Result<Value> {
                 })).collect::<Vec<_>>(),
             }))
         }
-        GatewayAction::Install(_) | GatewayAction::Uninstall(_) => {
-            let install = matches!(args.action(), GatewayAction::Install(_));
-            let home = &rt.layout.chatkeep_home;
-            let changed = if install {
-                app::install(&rt.layout, home, rt.dry_run)?
-            } else {
-                app::uninstall(&rt.layout, home, rt.dry_run)?
-            };
-            let title = if install {
-                "Gateway install"
-            } else {
-                "Gateway uninstall"
-            };
+        GatewayAction::Uninstall(_) => {
+            let changed = app::uninstall(&rt.layout, &rt.layout.chatkeep_home, rt.dry_run)?;
             let next = (!rt.dry_run && !changed.report.applied.is_empty()).then_some(NEXT_STEP);
             Ok(with(
-                shape::report(title, &changed.report),
+                shape::report("Gateway uninstall", &changed.report),
                 json!({
-                    "app": app_entry(&app::entry(&rt.layout)),
+                    "config_path": changed.config.as_deref().map(shape::path),
                     "backup_path": changed.backup.as_deref().map(shape::path),
                     "next_step": next,
                 }),

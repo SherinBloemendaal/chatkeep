@@ -1,6 +1,8 @@
-//! The entry `Chatkeep` in `mcpServers` of the Claude app's `claude_desktop_config.json`: it
-//! makes the app start `chatkeep claude gateway serve`. Every other key of the file is kept as
-//! it was. Before a change the file is copied to chatkeep's backups.
+//! The entry `Chatkeep` in `mcpServers` of the Claude app's `claude_desktop_config.json`, that
+//! an older version of chatkeep put there to make the app start the gateway. The gateway is no
+//! longer started by the app: it answers at its address. `gateway uninstall` takes the old entry
+//! out. Every other key of the file is kept as it was. Before a change the file is copied to
+//! chatkeep's backups.
 
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
@@ -11,46 +13,14 @@ use crate::claude::{Layout, config};
 use crate::engine::Report;
 use crate::ui;
 
-/// The name of the entry; the app shows it in its list of servers.
+/// The name of the entry older versions added; the app shows it in its list of servers.
 pub const ENTRY: &str = "Chatkeep";
-pub const ARGS: [&str; 3] = ["claude", "gateway", "serve"];
-
-/// The entry as the app has it now.
-#[derive(Debug, Clone, Default)]
-pub struct Entry {
-    /// The app's settings file; `None` when the app was not found.
-    pub config: Option<PathBuf>,
-    pub installed: bool,
-    /// Whether it starts this very chatkeep with `claude gateway serve`.
-    pub points_here: bool,
-    /// The program it starts.
-    pub command: Option<String>,
-    /// This chatkeep.
-    pub binary: Option<String>,
-}
 
 pub fn config_path(layout: &Layout) -> Option<PathBuf> {
     layout
         .desktop_dir
         .as_ref()
         .map(|dir| dir.join("claude_desktop_config.json"))
-}
-
-/// This chatkeep, as the app is to start it.
-pub fn binary() -> Result<String> {
-    let path = std::env::current_exe().context("chatkeep cannot tell where it is installed")?;
-    path.to_str()
-        .map(str::to_string)
-        .context("the path of chatkeep is not valid text")
-}
-
-fn wanted(binary: &str) -> Value {
-    json!({"command": binary, "args": ARGS})
-}
-
-fn points_at(entry: &Value, binary: &str) -> bool {
-    entry.get("command").and_then(Value::as_str) == Some(binary)
-        && entry.get("args") == Some(&json!(ARGS))
 }
 
 /// The settings file, read; `None` when it does not exist yet.
@@ -64,39 +34,6 @@ fn read(path: &Path) -> Result<Option<Value>> {
             ),
         )
     })
-}
-
-pub fn entry(layout: &Layout) -> Entry {
-    let binary = binary().ok();
-    let Some(path) = config_path(layout) else {
-        return Entry {
-            binary,
-            ..Entry::default()
-        };
-    };
-    let found = read(&path)
-        .ok()
-        .flatten()
-        .and_then(|json| json.get("mcpServers")?.get(ENTRY).cloned());
-    Entry {
-        config: Some(path),
-        installed: found.is_some(),
-        points_here: found
-            .as_ref()
-            .zip(binary.as_deref())
-            .is_some_and(|(found, binary)| points_at(found, binary)),
-        command: found
-            .as_ref()
-            .and_then(|found| found.get("command")?.as_str().map(str::to_string)),
-        binary,
-    }
-}
-
-fn no_app() -> anyhow::Error {
-    ui::reasoned(
-        "no_desktop_app",
-        "The Claude desktop app was not found on this computer.",
-    )
 }
 
 /// A copy of the settings as they were, in chatkeep's backups, readable by the user only.
@@ -130,47 +67,42 @@ fn private(path: &Path) -> Result<()> {
 /// What changed, and where the old settings were put.
 pub struct Changed {
     pub report: Report,
+    /// The app's settings file; `None` when the app was not found.
+    pub config: Option<PathBuf>,
     pub backup: Option<PathBuf>,
 }
 
-/// Add the entry, or point it at this chatkeep. A dry run changes nothing.
-pub fn install(layout: &Layout, home: &Path, dry_run: bool) -> Result<Changed> {
-    let path = config_path(layout).ok_or_else(no_app)?;
-    let binary = binary()?;
-    change(&path, home, dry_run, |servers, report| {
-        match servers.get(ENTRY) {
-            Some(found) if points_at(found, &binary) => {
-                report
-                    .skipped
-                    .push(format!("{ENTRY} is in the Claude app's settings already"));
-                return false;
-            }
-            Some(_) => report.applied.push(format!(
-                "point {ENTRY} in the Claude app's settings at {binary}"
-            )),
-            None => report.applied.push(format!(
-                "add {ENTRY} to the Claude app's settings, starting {binary}"
-            )),
-        }
-        servers.insert(ENTRY.to_string(), wanted(&binary));
-        true
-    })
-}
-
-/// Take the entry out. A dry run changes nothing.
+/// Take the old entry out, when it is there. Without the app, or without the entry, there is
+/// nothing to remove and nothing changes. A dry run changes nothing.
 pub fn uninstall(layout: &Layout, home: &Path, dry_run: bool) -> Result<Changed> {
-    let path = config_path(layout).ok_or_else(no_app)?;
-    change(&path, home, dry_run, |servers, report| {
+    let Some(path) = config_path(layout) else {
+        let mut report = Report::default();
+        report.skipped.push(
+            "the Claude desktop app was not found on this computer: there is nothing to remove"
+                .to_string(),
+        );
+        return Ok(Changed {
+            report,
+            config: None,
+            backup: None,
+        });
+    };
+    let (report, backup) = change(&path, home, dry_run, |servers, report| {
         if servers.shift_remove(ENTRY).is_none() {
-            report
-                .skipped
-                .push(format!("{ENTRY} is not in the Claude app's settings"));
+            report.skipped.push(format!(
+                "{ENTRY} is not in the Claude app's settings: there is nothing to remove"
+            ));
             return false;
         }
-        report
-            .applied
-            .push(format!("remove {ENTRY} from the Claude app's settings"));
+        report.applied.push(format!(
+            "remove {ENTRY}, which an older version of chatkeep added, from the Claude app's settings"
+        ));
         true
+    })?;
+    Ok(Changed {
+        report,
+        config: Some(path),
+        backup,
     })
 }
 
@@ -181,7 +113,7 @@ fn change(
     home: &Path,
     dry_run: bool,
     edit: impl FnOnce(&mut Map<String, Value>, &mut Report) -> bool,
-) -> Result<Changed> {
+) -> Result<(Report, Option<PathBuf>)> {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let original = match fs::read(&path) {
         Ok(bytes) => Some(bytes),
@@ -212,10 +144,7 @@ fn change(
     };
     let mut report = Report::default();
     if !edit(servers, &mut report) || dry_run {
-        return Ok(Changed {
-            report,
-            backup: None,
-        });
+        return Ok((report, None));
     }
     let backup = original
         .as_deref()
@@ -228,5 +157,5 @@ fn change(
             .applied
             .push(format!("keep the old settings in {}", backup.display()));
     }
-    Ok(Changed { report, backup })
+    Ok((report, backup))
 }

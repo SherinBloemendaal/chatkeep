@@ -63,7 +63,6 @@ struct ActionSheetView: View {
         case .gatewayTools(let connector): GatewayToolsSheet(connector: connector)
         case .renameGatewayConnector(let connector): RenameGatewayConnectorSheet(connector: connector)
         case .removeGatewayConnector(let connector): RemoveGatewayConnectorSheet(connector: connector)
-        case .installGateway: InstallGatewaySheet()
         case .turnOnGatewayAddress: TurnOnGatewayAddressSheet()
         case .turnOffGatewayAddress: TurnOffGatewayAddressSheet()
         case .newGatewayAddress: NewGatewayAddressSheet()

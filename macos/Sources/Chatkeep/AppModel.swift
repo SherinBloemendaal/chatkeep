@@ -42,7 +42,6 @@ enum Action {
     case gatewayTools(GatewayConnector)
     case renameGatewayConnector(GatewayConnector)
     case removeGatewayConnector(GatewayConnector)
-    case installGateway
     /// The gateway's own address, for Claude Code, Cursor and other apps.
     case turnOnGatewayAddress
     case turnOffGatewayAddress

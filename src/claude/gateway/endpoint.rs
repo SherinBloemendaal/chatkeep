@@ -180,7 +180,7 @@ impl Endpoint {
         let key = Key {
             home: ctx.home.clone(),
         };
-        let core = Core::start(ctx, settings.core, false, notify);
+        let core = Core::start(ctx, settings.core, notify);
         let handle = Handle {
             stop: Arc::new(AtomicBool::new(false)),
             streams: streams.clone(),

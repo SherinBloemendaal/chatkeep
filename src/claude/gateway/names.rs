@@ -1,4 +1,4 @@
-//! The names Claude sees: `<prefix>__<tool>`, the prefix made from the connector's name.
+//! The names the clients of the gateway see: `<prefix>__<tool>`, the prefix made from the connector's name.
 //! MCP clients accept a tool name of at most 64 characters from `[a-zA-Z0-9_-]`. A tool whose
 //! name does not fit, or has other characters, keeps as much of its name as fits, with a short
 //! mark of its whole name at the end, so two long names never become one.
@@ -89,7 +89,7 @@ fn marked(prefix: &str, tool: &str) -> String {
     format!("{prefix}{SEPARATOR}{clean}_{}", mark(tool))
 }
 
-/// The name Claude sees for `tool` of the connector with `prefix`.
+/// The name the clients see for `tool` of the connector with `prefix`.
 pub fn exposed(prefix: &str, tool: &str) -> String {
     let plain = format!("{prefix}{SEPARATOR}{tool}");
     if !tool.is_empty() && tool.chars().all(allowed) && plain.len() <= MAX_NAME {
@@ -99,7 +99,7 @@ pub fn exposed(prefix: &str, tool: &str) -> String {
     }
 }
 
-/// The names Claude sees for every tool of one connector, by its name on the server. Two
+/// The names the clients see for every tool of one connector, by its name on the server. Two
 /// tools that would get the same name both get the marked form.
 pub fn tool_names(prefix: &str, connector: &Connector) -> Vec<(String, String)> {
     let names = connector.tool_names();
@@ -119,7 +119,7 @@ pub fn tool_names(prefix: &str, connector: &Connector) -> Vec<(String, String)> 
         .collect()
 }
 
-/// One tool as Claude sees it, and where a call goes.
+/// One tool as the clients see it, and where a call goes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub exposed: String,
@@ -129,7 +129,7 @@ pub struct Entry {
     pub definition: Value,
 }
 
-/// Every tool Claude gets: of the connectors that are on and can be used, the tools that
+/// Every tool the clients get: of the connectors that are on and can be used, the tools that
 /// are not switched off.
 pub fn catalog(store: &Store) -> Vec<Entry> {
     let prefixes = prefixes(store);
