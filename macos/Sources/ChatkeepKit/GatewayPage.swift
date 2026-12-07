@@ -427,21 +427,10 @@ public struct GatewayNotice: Sendable, Hashable, Identifiable {
                 text: "Its line is gone from the settings of the app, so Claude has none of these tools now. Your connectors and sign-ins here are kept.",
                 action: .install, actionTitle: "Add Again…"
             ))
-        case .notYet:
-            notices.append(GatewayNotice(
-                id: "not-yet", kind: .decide,
-                title: "Chatkeep is not in the Claude app yet",
-                text: "Add it once. After that every account of the Claude app on this Mac has the tools below.",
-                action: .install, actionTitle: "Add to Claude App…"
-            ))
-        case .noDesktopApp:
-            notices.append(GatewayNotice(
-                id: "no-app", kind: .wait,
-                title: "The Claude app is not on this Mac",
-                text: "Chatkeep hands these tools on to the Claude app. Install it, then add Chatkeep to it.",
-                action: .install, actionTitle: "Add to Claude App…",
-                actionProblem: ConnectorActions.noDesktopApp
-            ))
+        case .notYet, .noDesktopApp:
+            // Never in the Claude app: no notice. The address is the way in, and the Address
+            // part of the page shows its state.
+            break
         }
         for connector in connectors {
             switch troubles[connector.key] {

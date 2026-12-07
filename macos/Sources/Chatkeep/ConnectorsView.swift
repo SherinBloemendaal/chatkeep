@@ -12,6 +12,9 @@ struct ConnectorsView: View {
 
     var body: some View {
         content
+            // The empty page is as tall as its words: without this the notices above it hang
+            // halfway down the window.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .top, spacing: 0) { banners }
             .pageTitle("Connectors", help: Self.pageHelp)
             .toolbar { toolbar }

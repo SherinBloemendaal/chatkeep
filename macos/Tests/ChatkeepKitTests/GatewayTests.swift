@@ -319,13 +319,11 @@ struct GatewayTests {
         #expect(keychain[0].title == "Chatkeep could not read its sign-ins from the Keychain" && keychain[0].action == .tryAgain)
         #expect(keychain[1].title == "Chatkeep is no longer in the Claude app" && keychain[1].actionTitle == "Add Again…")
 
-        let fresh = GatewayNotice.notices(list: list, app: .notYet, troubles: [:], showsRestart: true, label: label)
-        #expect(fresh.map(\.id) == ["not-yet"])
-        #expect(fresh[0].title == "Chatkeep is not in the Claude app yet" && fresh[0].actionTitle == "Add to Claude App…")
+        // Never in the Claude app: the page does not ask for it, the address is the way in.
+        #expect(GatewayNotice.notices(list: list, app: .notYet, troubles: [:], showsRestart: true, label: label).isEmpty)
+        #expect(GatewayNotice.notices(list: list, app: .noDesktopApp, troubles: [:], showsRestart: false, label: label).isEmpty)
         let restart = GatewayNotice.notices(list: list, app: .ready, troubles: [:], showsRestart: true, label: label)
         #expect(restart.first?.title == "Quit the Claude app and open it again" && restart.first?.dismissible == true)
-        let noApp = GatewayNotice.notices(list: list, app: .noDesktopApp, troubles: [:], showsRestart: false, label: label)
-        #expect(noApp.first?.actionProblem == "The Claude app was not found on this Mac.")
 
         var key = list
         key.connectors = [try connector("internal_tracker")]
