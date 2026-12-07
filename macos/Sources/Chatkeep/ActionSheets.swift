@@ -67,6 +67,7 @@ struct ActionSheetView: View {
         case .turnOffGatewayAddress: TurnOffGatewayAddressSheet()
         case .newGatewayAddress: NewGatewayAddressSheet()
         case .gatewayAddressPort(let current): GatewayAddressPortSheet(current: current)
+        case .gatewayTraffic: GatewayTrafficSheet()
         case .makePluginLocal(let plugin): MakePluginLocalSheet(plugin: plugin)
         case .removeLocalPlugin(let plugin): RemoveLocalPluginSheet(plugin: plugin)
         }

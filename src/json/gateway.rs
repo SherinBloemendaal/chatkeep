@@ -7,12 +7,13 @@ use serde_json::{Value, json};
 use super::shape;
 use crate::claude;
 use crate::claude::connectors::address;
-use crate::claude::gateway::args::{AddressAction, GatewayAction, GatewayArgs};
-use crate::claude::gateway::cmd::NEXT_STEP;
+use crate::claude::gateway::args::{AddressAction, GatewayAction, GatewayArgs, LogAction};
+use crate::claude::gateway::cmd::{LogView, NEXT_STEP};
 use crate::claude::gateway::local::{self, Status};
 use crate::claude::gateway::ops::{self, Overview};
 use crate::claude::gateway::service;
 use crate::claude::gateway::store::{self, Connector};
+use crate::claude::gateway::traffic;
 use crate::claude::gateway::{app, names};
 use crate::engine::Report;
 
@@ -217,6 +218,24 @@ pub fn gateway(rt: &claude::Runtime, args: GatewayArgs) -> Result<Value> {
             ))
         }
         GatewayAction::Address(args) => address(rt, args.action()),
+        GatewayAction::Log(args) => match &args.action {
+            Some(LogAction::Clear(_)) => Ok(with(
+                shape::report(
+                    "Gateway log clear",
+                    &traffic::clear_report(&rt.layout.chatkeep_home, rt.dry_run)?,
+                ),
+                json!({"path": shape::path(&traffic::path(&rt.layout.chatkeep_home))}),
+            )),
+            None => {
+                let view = LogView::load(rt, &args)?;
+                Ok(json!({
+                    "path": shape::path(&view.path),
+                    "total": view.total,
+                    "shown": view.entries.len(),
+                    "entries": view.entries,
+                }))
+            }
+        },
         GatewayAction::Serve(_) => anyhow::bail!("gateway serve has no JSON output"),
     }
 }

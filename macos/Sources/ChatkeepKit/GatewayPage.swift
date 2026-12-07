@@ -593,6 +593,12 @@ public enum GatewayAddressPart {
         return state.claudeCodeCommand == nil ? noAddress : nil
     }
 
+    /// Traffic works also while the address is off, as the log can hold older requests. It
+    /// waits only for the first read of the address. `isReading`: that read runs now.
+    public static func trafficProblem(_ state: GatewayAddressState?, isReading: Bool) -> String? {
+        state == nil && isReading ? reading : nil
+    }
+
     /// The whole address, key and all, for the clipboard.
     public static func copyableAddress(_ state: GatewayAddressState?) -> String? {
         state?.address?.url

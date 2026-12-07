@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "command": "claude gateway log",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "path": "/Users/me/.chatkeep/gateway/traffic.jsonl",
+        "total": 123,
+        "shown": 8,
+        "entries": [
+          {
+            "at": "2026-12-07T20:15:03Z",
+            "kind": "call",
+            "client": "claude-code 2.1.0",
+            "connector": {"key": "sentry", "name": "Sentry"},
+            "tool": "search_issues",
+            "ok": true,
+            "reason": null,
+            "duration_ms": 412,
+            "status": 200
+          },
+          {
+            "at": "2026-12-07T20:14:58Z",
+            "kind": "call",
+            "client": "cursor 1.7",
+            "connector": {"key": "linear", "name": "Linear"},
+            "tool": "list_issues",
+            "ok": false,
+            "reason": "sign_in_needed",
+            "duration_ms": 12345,
+            "status": 200
+          },
+          {
+            "at": "2026-12-07T20:14:50Z",
+            "kind": "list",
+            "client": "claude-code 2.1.0",
+            "connector": null,
+            "tool": null,
+            "ok": true,
+            "reason": null,
+            "duration_ms": 31,
+            "status": 200
+          },
+          {
+            "at": "2026-12-07T20:14:49Z",
+            "kind": "start",
+            "client": "claude-code 2.1.0",
+            "connector": null,
+            "tool": null,
+            "ok": true,
+            "reason": null,
+            "duration_ms": 2,
+            "status": 200
+          },
+          {
+            "at": "2026-12-07T20:10:00Z",
+            "kind": "refused",
+            "client": null,
+            "connector": null,
+            "tool": null,
+            "ok": false,
+            "reason": "wrong_key",
+            "duration_ms": 0,
+            "status": 401
+          },
+          {
+            "at": "2026-12-06T08:01:02Z",
+            "kind": "other",
+            "client": null,
+            "connector": null,
+            "tool": null,
+            "ok": false,
+            "reason": "rate_limited",
+            "duration_ms": 5,
+            "status": 405
+          },
+          {
+            "at": "2026-12-06T08:00:00Z",
+            "kind": "ping",
+            "client": "claude-code 2.1.0",
+            "connector": null,
+            "tool": null,
+            "ok": true,
+            "reason": null,
+            "duration_ms": 1,
+            "status": 200
+          },
+          {
+            "at": "2026-12-06T07:59:59Z",
+            "kind": "call",
+            "client": "claude-code 2.1.0",
+            "connector": {"key": "sentry", "name": "Sentry"}
+          }
+        ]
+      }
+    }
+  ]
+}

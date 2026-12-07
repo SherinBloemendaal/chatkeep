@@ -9,11 +9,11 @@ mod common;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chatkeep::claude::gateway::address::{self, Address};
-use chatkeep::claude::gateway::args::{AddressArgs, GatewayAction, GatewayArgs};
+use chatkeep::claude::gateway::args::{AddressArgs, GatewayAction, GatewayArgs, LogArgs};
 use chatkeep::claude::gateway::endpoint::{self, Endpoint};
 use chatkeep::claude::gateway::secrets::{Keychain, Memory, Secret, Tokens, Unsupported};
 use chatkeep::claude::gateway::store::{Auth, Connector, State, Store};
-use chatkeep::claude::gateway::{self, Ctx, KeyInput, serve, service, tokens};
+use chatkeep::claude::gateway::{self, Ctx, KeyInput, serve, service, tokens, traffic};
 use chatkeep::cli::Tools;
 use chatkeep::json;
 use common::claude_home::Home;
@@ -406,6 +406,12 @@ fn mcp(state: &Arc<Mutex<FakeState>>, base: &str, request: Request) -> Reply {
             Some("slow") => {
                 std::thread::sleep(Duration::from_millis(1500));
                 json!({"content": [{"type": "text", "text": "slow done"}]})
+            }
+            Some("flop") => {
+                json!({"content": [{"type": "text", "text": "flop-answer-5d1e"}], "isError": true})
+            }
+            Some("whisper") => {
+                json!({"content": [{"type": "text", "text": "connector-answer-7f3a"}]})
             }
             Some("echo") => {
                 let text = message["params"]["arguments"]["text"].clone();
@@ -1423,6 +1429,7 @@ impl Http {
             endpoint::Settings {
                 core: quiet(),
                 keep_alive,
+                ..endpoint::Settings::default()
             },
         )
     }
@@ -2034,6 +2041,7 @@ fn address_show_in_a_terminal_gives_the_address_and_how_to_add_it() {
         "{text}"
     );
     assert!(text.contains("On: it answers in the background"), "{text}");
+    assert!(text.contains("chatkeep claude gateway log"), "{text}");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2090,6 +2098,7 @@ fn tools_list_does_not_wait_for_a_background_refresh() {
                 ..serve::Settings::default()
             },
             keep_alive: Duration::from_secs(15),
+            ..endpoint::Settings::default()
         },
     );
     http.init();
@@ -2375,4 +2384,590 @@ fn serve_without_http_from_the_claude_app_writes_one_line_and_fails() {
         "{stderr}"
     );
     assert!(!home.join(".chatkeep").join("gateway").exists());
+}
+
+// ---------------------------------------------------------------------------------------
+// The traffic log of the address.
+
+fn traffic_file(fx: &Fixture) -> std::path::PathBuf {
+    traffic::path(&fx.home.rt.layout.chatkeep_home)
+}
+
+/// Every line of the traffic log, as JSON.
+fn traffic_lines(fx: &Fixture) -> Vec<Value> {
+    match fs::read_to_string(traffic_file(fx)) {
+        Ok(text) => text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// The fake server with the tools the traffic tests call, added as Docs.
+fn add_docs_for_traffic(fx: &Fixture) {
+    fx.fake.with(|s| {
+        s.tools
+            .push(json!({"name": "flop", "inputSchema": {"type": "object"}}));
+        s.tools
+            .push(json!({"name": "whisper", "inputSchema": {"type": "object"}}));
+    });
+    add_docs(fx);
+}
+
+fn call(http: &Http, id: u64, tool: &str, arguments: Value) -> Value {
+    http.request(
+        id,
+        "tools/call",
+        json!({"name": tool, "arguments": arguments}),
+    )
+}
+
+/// A line of the log as a test compares it: kind, connector key, tool, ok and reason.
+type Seen = (String, Option<String>, Option<String>, bool, Option<String>);
+
+/// A request the address turns away: method, path, headers, body, status and reason.
+type Refusal<'a> = (
+    &'a str,
+    String,
+    Vec<(&'a str, &'a str)>,
+    &'a [u8],
+    u16,
+    &'a str,
+);
+
+#[test]
+fn traffic_log_has_one_line_per_request_with_its_fields() {
+    let fx = Fixture::new();
+    add_docs_for_traffic(&fx);
+    stored(
+        &fx,
+        "sentry",
+        "Sentry",
+        &closed_address(),
+        Auth::None,
+        vec![json!({"name": "issues"})],
+    );
+    let http = Http::start(&fx);
+    // initialize, and a notification that gets no line.
+    http.init();
+    assert_eq!(http.request(2, "ping", json!({}))["result"], json!({}));
+    assert_eq!(http.tool_names(3).len(), 6);
+    assert_eq!(
+        call(&http, 4, "docs__echo", json!({"text": "hi"}))["result"]["content"][0]["text"],
+        "hi"
+    );
+    call(&http, 5, "docs__fail", json!({}));
+    call(&http, 6, "docs__flop", json!({}));
+    call(&http, 7, "sentry__issues", json!({}));
+    let unknown = call(&http, 8, "nobody__nothing", json!({}));
+    assert_eq!(unknown["error"]["code"], -32602);
+    let nameless = http.request(9, "tools/call", json!({}));
+    assert_eq!(nameless["error"]["code"], -32602);
+    assert_eq!(
+        http.request(10, "resources/list", json!({}))["error"]["code"],
+        -32601
+    );
+    // An answer of the client and an event stream get no line either.
+    assert_eq!(
+        http.post(&json!({"jsonrpc": "2.0", "id": 5, "result": {}}))
+            .status,
+        202
+    );
+    let stream = http.open_stream();
+    drop(stream);
+    // The User-Agent names a client that says nothing of itself, cut to 80 characters.
+    let agent = format!("agent/{}", "x".repeat(200));
+    let ping = json!({"jsonrpc": "2.0", "id": 11, "method": "ping"}).to_string();
+    let answer = exchange(
+        http.port,
+        "POST",
+        &http.path(),
+        &[("User-Agent", &agent)],
+        ping.as_bytes(),
+    );
+    assert_eq!(answer.status, 200);
+    // An initialize without clientInfo is named by its User-Agent.
+    let init =
+        json!({"jsonrpc": "2.0", "id": 12, "method": "initialize", "params": {}}).to_string();
+    exchange(
+        http.port,
+        "POST",
+        &http.path(),
+        &[("User-Agent", "cursor/1.2")],
+        init.as_bytes(),
+    );
+
+    let lines = traffic_lines(&fx);
+    let summary: Vec<Seen> = lines
+        .iter()
+        .map(|line| {
+            (
+                line["kind"].as_str().unwrap().to_string(),
+                line["connector"]["key"].as_str().map(str::to_string),
+                line["tool"].as_str().map(str::to_string),
+                line["ok"].as_bool().unwrap(),
+                line["reason"].as_str().map(str::to_string),
+            )
+        })
+        .collect();
+    let s = |text: &str| Some(text.to_string());
+    assert_eq!(
+        summary,
+        vec![
+            ("start".into(), None, None, true, None),
+            ("other".into(), None, None, true, None),
+            ("list".into(), None, None, true, None),
+            ("call".into(), s("docs"), s("echo"), true, None),
+            ("call".into(), s("docs"), s("fail"), false, s("bad_answer")),
+            ("call".into(), s("docs"), s("flop"), false, s("tool_error")),
+            (
+                "call".into(),
+                s("sentry"),
+                s("issues"),
+                false,
+                s("unreachable")
+            ),
+            (
+                "call".into(),
+                None,
+                s("nobody__nothing"),
+                false,
+                s("unknown_tool")
+            ),
+            ("call".into(), None, None, false, s("unknown_tool")),
+            ("other".into(), None, None, false, s("unknown_method")),
+            ("other".into(), None, None, true, None),
+            ("start".into(), None, None, true, None),
+        ]
+    );
+    for line in &lines {
+        let keys: Vec<&str> = line
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys.len(), 9, "exactly the documented fields: {line}");
+        assert_eq!(line["status"], 200, "{line}");
+        assert!(line["duration_ms"].is_u64(), "{line}");
+        let at = line["at"].as_str().unwrap();
+        assert!(at.ends_with('Z') && at.len() == 20, "{at}");
+        assert!(chrono::DateTime::parse_from_rfc3339(at).is_ok(), "{at}");
+    }
+    assert_eq!(lines[0]["client"], "test 1");
+    assert_eq!(
+        lines[3]["connector"],
+        json!({"key": "docs", "name": "Docs"})
+    );
+    // The test's own requests send no User-Agent.
+    assert_eq!(lines[1]["client"], Value::Null);
+    assert_eq!(
+        lines[10]["client"].as_str().unwrap(),
+        agent.chars().take(80).collect::<String>()
+    );
+    assert_eq!(lines[11]["client"], "cursor/1.2");
+}
+
+#[test]
+fn traffic_log_keeps_refused_requests_with_their_reason() {
+    let fx = Fixture::new();
+    let http = Http::start(&fx);
+    let token = http.token();
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+    let path = http.path();
+    let local = format!("127.0.0.1:{}", http.port + 1);
+    let large = vec![b' '; endpoint::MAX_BODY + 1];
+    let cases: Vec<Refusal> = vec![
+        (
+            "POST",
+            format!("/mcp/{}x", &token[..10]),
+            vec![],
+            ping.as_bytes(),
+            404,
+            "wrong_key",
+        ),
+        (
+            "POST",
+            "/mcp".to_string(),
+            vec![],
+            ping.as_bytes(),
+            404,
+            "wrong_key",
+        ),
+        (
+            "POST",
+            path.clone(),
+            vec![("Origin", "https://evil.example")],
+            ping.as_bytes(),
+            403,
+            "origin",
+        ),
+        (
+            "POST",
+            path.clone(),
+            vec![("Host", local.as_str())],
+            ping.as_bytes(),
+            403,
+            "host",
+        ),
+        ("DELETE", path.clone(), vec![], b"", 405, "method"),
+        ("POST", path.clone(), vec![], &large, 413, "too_large"),
+        (
+            "POST",
+            path.clone(),
+            vec![("MCP-Protocol-Version", "1999-01-01")],
+            ping.as_bytes(),
+            400,
+            "protocol_version",
+        ),
+        ("POST", path.clone(), vec![], b"[1, 2]", 400, "invalid_json"),
+        (
+            "POST",
+            path.clone(),
+            vec![],
+            b"not json",
+            400,
+            "invalid_json",
+        ),
+        ("GET", path.clone(), vec![], b"", 406, "accept"),
+    ];
+    for (method, target, headers, body, status, _) in &cases {
+        let answer = exchange(http.port, method, target, headers, body);
+        assert_eq!(answer.status, *status, "{method} {target}");
+    }
+    // The health check and a notification get no line.
+    assert_eq!(exchange(http.port, "GET", "/health", &[], b"").status, 200);
+    let quiet = http.post(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    assert_eq!(quiet.status, 202);
+    let lines = traffic_lines(&fx);
+    assert_eq!(lines.len(), cases.len(), "{lines:?}");
+    for (line, (method, _, _, _, status, reason)) in lines.iter().zip(&cases) {
+        assert_eq!(line["kind"], "refused", "{method} {line}");
+        assert_eq!(line["ok"], false, "{line}");
+        assert_eq!(line["reason"], *reason, "{line}");
+        assert_eq!(line["status"], *status, "{line}");
+        assert_eq!(line["connector"], Value::Null);
+        assert_eq!(line["tool"], Value::Null);
+    }
+}
+
+#[test]
+fn traffic_log_never_keeps_the_key_arguments_or_answers() {
+    let fx = Fixture::new();
+    add_docs_for_traffic(&fx);
+    let http = Http::start(&fx);
+    http.init();
+    let whispered = call(
+        &http,
+        2,
+        "docs__whisper",
+        json!({"secret": "argument-secret-91c2", "text": "argument-text-44b0"}),
+    );
+    assert_eq!(
+        whispered["result"]["content"][0]["text"],
+        "connector-answer-7f3a"
+    );
+    let echoed = call(&http, 3, "docs__echo", json!({"text": "echo-secret-0c9d"}));
+    assert_eq!(echoed["result"]["content"][0]["text"], "echo-secret-0c9d");
+    // The server's own error message stays out too: only its reason word is kept.
+    let failed = call(
+        &http,
+        4,
+        "docs__fail",
+        json!({"secret": "argument-secret-91c2"}),
+    );
+    assert!(failed.to_string().contains("boom"));
+    let token = http.token();
+    let mut wrong = token.clone();
+    wrong.replace_range(0..1, if token.starts_with('A') { "B" } else { "A" });
+    let ping = json!({"jsonrpc": "2.0", "id": 5, "method": "ping"}).to_string();
+    assert_eq!(
+        exchange(
+            http.port,
+            "POST",
+            &format!("/mcp/{wrong}"),
+            &[],
+            ping.as_bytes()
+        )
+        .status,
+        404
+    );
+    assert_eq!(
+        exchange(
+            http.port,
+            "POST",
+            &format!("/mcp/{token}?k={token}"),
+            &[],
+            ping.as_bytes()
+        )
+        .status,
+        200
+    );
+    let text = fs::read_to_string(traffic_file(&fx)).unwrap();
+    assert_eq!(text.lines().count(), 6, "{text}");
+    for secret in [
+        "argument-secret-91c2",
+        "argument-text-44b0",
+        "connector-answer-7f3a",
+        "echo-secret-0c9d",
+        "boom",
+        "second line",
+        token.as_str(),
+        &token[..12],
+        wrong.as_str(),
+        "/mcp",
+        "Bearer",
+    ] {
+        assert!(!text.contains(secret), "{secret} is in the log: {text}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(traffic_file(&fx))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn traffic_log_keeps_the_newest_lines_at_its_cap() {
+    let fx = Fixture::new();
+    let http = Http::serving(
+        &fx,
+        endpoint::Settings {
+            core: quiet(),
+            traffic: traffic::Limits { max: 5, keep: 3 },
+            ..endpoint::Settings::default()
+        },
+    );
+    let clients = || -> Vec<String> {
+        traffic_lines(&fx)
+            .iter()
+            .map(|line| line["client"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+    for n in 0..7 {
+        let agent = format!("n{n}");
+        exchange(
+            http.port,
+            "POST",
+            &http.path(),
+            &[("User-Agent", &agent)],
+            ping.as_bytes(),
+        );
+        match n {
+            4 => assert_eq!(clients(), ["n0", "n1", "n2", "n3", "n4"]),
+            5 => assert_eq!(clients(), ["n3", "n4", "n5"]),
+            6 => assert_eq!(clients(), ["n3", "n4", "n5", "n6"]),
+            _ => {}
+        }
+    }
+}
+
+/// A line for the traffic log as a test writes it.
+fn line(
+    at: &str,
+    kind: &str,
+    connector: Option<(&str, &str)>,
+    tool: Option<&str>,
+    reason: Option<&str>,
+) -> String {
+    json!({
+        "at": at,
+        "kind": kind,
+        "client": "claude-code 2.1.0",
+        "connector": connector.map(|(key, name)| json!({"key": key, "name": name})),
+        "tool": tool,
+        "ok": reason.is_none(),
+        "reason": reason,
+        "duration_ms": 412,
+        "status": if kind == "refused" { 404 } else { 200 },
+    })
+    .to_string()
+}
+
+fn write_log(fx: &Fixture) {
+    let lines = [
+        line("2026-12-07T20:15:00Z", "start", None, None, None),
+        line(
+            "2026-12-07T20:15:01Z",
+            "call",
+            Some(("sentry", "Sentry")),
+            Some("search_issues"),
+            None,
+        ),
+        "{this is not a line".to_string(),
+        line(
+            "2026-12-07T20:15:02Z",
+            "call",
+            Some(("docs", "Docs")),
+            Some("echo"),
+            Some("bad_answer"),
+        ),
+        line(
+            "2026-12-07T20:15:03Z",
+            "refused",
+            None,
+            None,
+            Some("wrong_key"),
+        ),
+        line(
+            "2026-12-07T20:15:04Z",
+            "call",
+            Some(("sentry", "Sentry")),
+            Some("list"),
+            Some("unreachable"),
+        ),
+        line(
+            "2026-12-07T20:15:05Z",
+            "call",
+            Some(("docs", "Docs")),
+            Some("echo"),
+            None,
+        ),
+    ];
+    let file = traffic_file(fx);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, lines.join("\n") + "\n").unwrap();
+}
+
+fn log_ats(data: &Value) -> Vec<String> {
+    data["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["at"].as_str().unwrap()[17..19].to_string())
+        .collect()
+}
+
+#[test]
+fn log_shows_the_newest_entries_first_with_its_filters() {
+    let fx = Fixture::new();
+    let empty = fx.ok(&["claude", "gateway", "log", "--json"]);
+    assert_eq!(empty["total"], 0);
+    assert_eq!(empty["shown"], 0);
+    assert_eq!(empty["entries"], json!([]));
+    write_log(&fx);
+    let (body, code) = fx.json(&["claude", "gateway", "log", "--json"]);
+    assert_eq!(code, 0, "{body}");
+    assert_eq!(body["command"], "claude gateway log");
+    let data = &body["results"][0]["data"];
+    assert_eq!(data["path"], traffic_file(&fx).to_string_lossy().as_ref());
+    // The line that cannot be read is skipped, but counted.
+    assert_eq!(data["total"], 7);
+    assert_eq!(data["shown"], 6);
+    assert_eq!(log_ats(data), ["05", "04", "03", "02", "01", "00"]);
+    assert_eq!(
+        data["entries"][0],
+        json!({
+            "at": "2026-12-07T20:15:05Z", "kind": "call", "client": "claude-code 2.1.0",
+            "connector": {"key": "docs", "name": "Docs"}, "tool": "echo",
+            "ok": true, "reason": null, "duration_ms": 412, "status": 200,
+        })
+    );
+    let last = fx.ok(&["claude", "gateway", "log", "--json", "--last", "2"]);
+    assert_eq!(log_ats(&last), ["05", "04"]);
+    assert_eq!(last["total"], 7);
+    assert_eq!(last["shown"], 2);
+    let sentry = fx.ok(&[
+        "claude",
+        "gateway",
+        "log",
+        "--json",
+        "--connector",
+        "sentry",
+    ]);
+    assert_eq!(log_ats(&sentry), ["04", "01"]);
+    let by_name = fx.ok(&["claude", "gateway", "log", "--json", "--connector", "docs"]);
+    assert_eq!(log_ats(&by_name), ["05", "02"]);
+    let failed = fx.ok(&["claude", "gateway", "log", "--json", "--failed"]);
+    assert_eq!(log_ats(&failed), ["04", "03", "02"]);
+    let both = fx.ok(&[
+        "claude",
+        "gateway",
+        "log",
+        "--json",
+        "--failed",
+        "--connector",
+        "Docs",
+        "--last",
+        "1",
+    ]);
+    assert_eq!(log_ats(&both), ["02"]);
+    let none = fx.ok(&[
+        "claude",
+        "gateway",
+        "log",
+        "--json",
+        "--connector",
+        "linear",
+    ]);
+    assert_eq!(none["shown"], 0);
+    for bad in ["0", "5001"] {
+        let (body, code) = fx.json(&["claude", "gateway", "log", "--json", "--last", bad]);
+        assert_ne!(code, 0, "{body}");
+    }
+    // In a terminal: a table, newest first.
+    let args = GatewayArgs {
+        action: Some(GatewayAction::Log(LogArgs {
+            action: None,
+            last: 50,
+            connector: None,
+            failed: true,
+        })),
+    };
+    let text = match gateway::cmd::gateway(&fx.home.rt, args).unwrap() {
+        chatkeep::cli::Outcome::Text { text, .. } => text,
+        _ => panic!("no text"),
+    };
+    assert!(text.contains("Gateway traffic log"), "{text}");
+    assert!(text.contains("Sentry: list"), "{text}");
+    assert!(text.contains("unreachable"), "{text}");
+    assert!(!text.contains("search_issues"), "{text}");
+    assert!(
+        text.find("Sentry: list").unwrap() < text.find("Docs: echo").unwrap(),
+        "{text}"
+    );
+}
+
+#[test]
+fn log_clear_needs_a_yes_and_keeps_no_copy() {
+    let fx = Fixture::new();
+    write_log(&fx);
+    let before = fs::read_to_string(traffic_file(&fx)).unwrap();
+    let (body, code) = fx.json(&["claude", "gateway", "log", "clear", "--json"]);
+    assert_eq!(code, 1);
+    assert_eq!(body["error"]["kind"], "needs_confirmation");
+    let (body, code) = fx.json(&["claude", "gateway", "log", "clear", "-n", "--json"]);
+    assert_eq!(code, 0, "{body}");
+    assert_eq!(body["command"], "claude gateway log clear");
+    assert_eq!(body["dry_run"], true);
+    let data = &body["results"][0]["data"];
+    assert_eq!(data["title"], "Gateway log clear");
+    assert_eq!(
+        data["applied"],
+        json!(["empty the traffic log (7 entries); no copy is kept"])
+    );
+    assert_eq!(fs::read_to_string(traffic_file(&fx)).unwrap(), before);
+    let data = fx.ok(&["claude", "gateway", "log", "clear", "-y", "--json"]);
+    assert_eq!(data["applied"].as_array().unwrap().len(), 1);
+    assert_eq!(fs::read_to_string(traffic_file(&fx)).unwrap(), "");
+    let entries: Vec<_> = fs::read_dir(traffic_file(&fx).parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("traffic"))
+        .collect();
+    assert_eq!(entries, ["traffic.jsonl"], "no copy is kept");
+    assert_eq!(fx.ok(&["claude", "gateway", "log", "--json"])["total"], 0);
+    // Nothing left: nothing to do.
+    let again = fx.ok(&["claude", "gateway", "log", "clear", "-y", "--json"]);
+    assert_eq!(again["applied"], json!([]));
+    assert_eq!(again["skipped"], json!(["the traffic log is empty"]));
+    let history = fs::read_to_string(fx.home.rt.layout.history_file()).unwrap();
+    assert!(history.contains("log"), "{history}");
+    assert!(history.contains("clear"), "{history}");
 }

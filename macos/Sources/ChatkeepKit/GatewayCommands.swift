@@ -92,6 +92,20 @@ extension CLI {
         WriteCommand(arguments: Arguments(words: ["claude", "gateway", "address", "port"], positionals: [String(port)]))
     }
 
+    /// The newest `last` requests that reached the address, newest first. `connector` (a name or
+    /// a key) keeps only the requests about it; `failedOnly` only the ones that did not work.
+    public static func gatewayLog(last: Int, connector: String? = nil, failedOnly: Bool = false) -> Command<GatewayTrafficLog> {
+        var options = ["--last=\(max(last, 1))"]
+        if let connector { options.append("--connector=\(connector)") }
+        if failedOnly { options.append("--failed") }
+        return Command(Arguments(words: ["claude", "gateway", "log"], options: options), changesData: false)
+    }
+
+    /// Empties the log of requests. No copy is kept.
+    public static func clearGatewayLog() -> WriteCommand<Report> {
+        WriteCommand(arguments: Arguments(words: ["claude", "gateway", "log", "clear"]))
+    }
+
     private static func addressWrite(_ word: String) -> WriteCommand<GatewayAddressReport> {
         WriteCommand(arguments: Arguments(words: ["claude", "gateway", "address", word]))
     }

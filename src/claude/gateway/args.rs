@@ -44,9 +44,37 @@ pub enum GatewayAction {
     /// The gateway as one address on this computer, for Claude Code, Cursor and other MCP
     /// clients: show it, keep it answering in the background, or make a new one.
     Address(AddressArgs),
+    /// Show which app used which tool at the gateway's address, when, and whether it
+    /// worked: the newest first. log clear empties it.
+    Log(LogArgs),
     /// Answer at the gateway's address until it is stopped: run as serve --http. The
     /// background service (address on) runs it for you.
     Serve(ServeArgs),
+}
+
+/// The most entries `log --last` shows: the log never holds more.
+pub const LOG_MAX: u64 = 5000;
+
+#[derive(Args, Debug, Clone)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct LogArgs {
+    #[command(subcommand)]
+    pub action: Option<LogAction>,
+    /// How many entries to show, counted from the newest: 1 to 5000.
+    #[arg(long, default_value_t = 50, value_name = "ROWS", value_parser = clap::value_parser!(u64).range(1..=LOG_MAX), value_hint = ValueHint::Other)]
+    pub last: u64,
+    /// Only the calls to this connector: its key, or its name.
+    #[arg(long, value_name = "NAME_OR_KEY", value_hint = ValueHint::Other)]
+    pub connector: Option<String>,
+    /// Only what did not work, refused requests included.
+    #[arg(long)]
+    pub failed: bool,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum LogAction {
+    /// Empty the log. No copy of it is kept.
+    Clear(WriteFlags),
 }
 
 #[derive(Args, Debug, Clone)]
@@ -236,6 +264,11 @@ impl GatewayAction {
             Self::Refresh(_) => "refresh",
             Self::Uninstall(_) => "uninstall",
             Self::Address(args) => args.action().word(),
+            Self::Log(LogArgs { action: None, .. }) => "log",
+            Self::Log(LogArgs {
+                action: Some(LogAction::Clear(_)),
+                ..
+            }) => "log clear",
             Self::Serve(_) => "serve",
         }
     }
@@ -250,7 +283,11 @@ impl GatewayAction {
             Self::SignIn(args) => Some(&args.flags),
             Self::Uninstall(flags) => Some(flags),
             Self::Address(args) => args.action.as_ref().and_then(AddressAction::write_flags),
-            Self::Ls | Self::Tools(_) | Self::Refresh(_) | Self::Serve(_) => None,
+            Self::Log(LogArgs {
+                action: Some(LogAction::Clear(flags)),
+                ..
+            }) => Some(flags),
+            Self::Ls | Self::Tools(_) | Self::Refresh(_) | Self::Log(_) | Self::Serve(_) => None,
         }
     }
 
@@ -304,7 +341,7 @@ impl GatewayAction {
             Self::Address(AddressArgs {
                 action: Some(AddressAction::Port(args)),
             }) => words.push(args.port.to_string()),
-            Self::Ls | Self::Uninstall(_) | Self::Address(_) | Self::Serve(_) => {}
+            Self::Ls | Self::Uninstall(_) | Self::Address(_) | Self::Log(_) | Self::Serve(_) => {}
         }
         words
     }

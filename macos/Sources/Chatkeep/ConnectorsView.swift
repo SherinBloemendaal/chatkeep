@@ -304,11 +304,14 @@ struct GatewayAddressBar: View {
     @ViewBuilder
     private var actions: some View {
         if GatewayAddressPart.status(state) == .off {
-            let turnOn = model.addressProblem(GatewayAddressPart.turnOnProblem)
-            Button("Turn On Address…") { app.present(.turnOnGatewayAddress) }
-                .secondaryActionStyle()
-                .disabled(turnOn != nil)
-                .help(turnOn ?? "Keep one address answering on this Mac for Claude Code, Cursor and other apps")
+            HStack(spacing: 8) {
+                let turnOn = model.addressProblem(GatewayAddressPart.turnOnProblem)
+                Button("Turn On Address…") { app.present(.turnOnGatewayAddress) }
+                    .secondaryActionStyle()
+                    .disabled(turnOn != nil)
+                    .help(turnOn ?? "Keep one address answering on this Mac for Claude Code, Cursor and other apps")
+                traffic
+            }
         } else {
             HStack(spacing: 8) {
                 let copy = model.addressCopyProblem(GatewayAddressPart.copyAddressProblem)
@@ -321,9 +324,19 @@ struct GatewayAddressBar: View {
                     .secondaryActionStyle()
                     .disabled(command != nil)
                     .help(command ?? "Copy the command that adds the address to Claude Code in a terminal")
+                traffic
                 more
             }
         }
+    }
+
+    /// Also while the address is off: the log can hold older requests.
+    private var traffic: some View {
+        let problem = model.trafficProblem
+        return Button("Traffic…") { app.present(.gatewayTraffic) }
+            .secondaryActionStyle()
+            .disabled(problem != nil)
+            .help(problem ?? "See which apps used the address, which tools they used and whether it worked")
     }
 
     /// The rarer changes, as in the menu of a row: an item that is switched off says why in its

@@ -216,11 +216,19 @@ impl Core {
 
     /// What to do with one message of the client.
     pub fn step(&self, text: &str) -> Step {
-        step(&self.shared, text)
+        match parse(text) {
+            Ok(message) => self.step_value(message),
+            Err(refused) => Step::Refused(refused),
+        }
     }
 
-    /// Run a tool call and give its answer.
-    pub fn call(&self, id: Value, params: &Value) -> Value {
+    /// What to do with one message of the client that was read as JSON already.
+    pub fn step_value(&self, message: Value) -> Step {
+        step(&self.shared, message)
+    }
+
+    /// Run a tool call and give its answer, with what the traffic log keeps of it.
+    pub fn call(&self, id: Value, params: &Value) -> Called {
         call(&self.shared, id, params)
     }
 
@@ -294,11 +302,12 @@ fn refresh_stale(shared: &Arc<Shared>) {
     }
 }
 
-fn step(shared: &Shared, text: &str) -> Step {
-    let message: Value = match serde_json::from_str(text) {
-        Ok(message) => message,
-        Err(_) => return Step::Refused(error(Value::Null, PARSE_ERROR, "Parse error")),
-    };
+/// One message of the client as JSON, or the JSON-RPC error that answers it.
+pub fn parse(text: &str) -> Result<Value, Value> {
+    serde_json::from_str(text).map_err(|_| error(Value::Null, PARSE_ERROR, "Parse error"))
+}
+
+fn step(shared: &Shared, message: Value) -> Step {
     let Some(object) = message.as_object() else {
         return Step::Refused(error(Value::Null, INVALID_REQUEST, "Invalid Request"));
     };
@@ -345,9 +354,36 @@ fn step(shared: &Shared, text: &str) -> Step {
     }
 }
 
-fn call(shared: &Shared, id: Value, params: &Value) -> Value {
+/// What a tool call answered, and what the traffic log keeps of it: never its arguments, its
+/// result or a message of the server.
+pub struct Called {
+    /// The JSON-RPC answer for the client.
+    pub message: Value,
+    /// The connector of a known tool: its key and name.
+    pub connector: Option<(String, String)>,
+    /// The tool's own name for a known tool; the name as asked for an unknown one.
+    pub tool: Option<String>,
+    /// Why it did not work; `None` when it did.
+    pub reason: Option<&'static str>,
+}
+
+/// The reason word of a call to a tool the gateway does not hand on.
+pub const UNKNOWN_TOOL: &str = "unknown_tool";
+
+/// The reason word of a request for a method this server does not have.
+pub const UNKNOWN_METHOD: &str = "unknown_method";
+
+/// The reason word of a call the tool answered with `isError`.
+pub const TOOL_ERROR: &str = "tool_error";
+
+fn call(shared: &Shared, id: Value, params: &Value) -> Called {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
-        return error(id, INVALID_PARAMS, "The call names no tool.");
+        return Called {
+            message: error(id, INVALID_PARAMS, "The call names no tool."),
+            connector: None,
+            tool: None,
+            reason: Some(UNKNOWN_TOOL),
+        };
     };
     let found = {
         let catalog = shared.catalog();
@@ -364,8 +400,14 @@ fn call(shared: &Shared, id: Value, params: &Value) -> Value {
             })
     };
     let Some((tool, connector)) = found else {
-        return error(id, INVALID_PARAMS, &format!("Unknown tool: {name}"));
+        return Called {
+            message: error(id, INVALID_PARAMS, &format!("Unknown tool: {name}")),
+            connector: None,
+            tool: super::traffic::clean(name, super::traffic::TOOL_MAX),
+            reason: Some(UNKNOWN_TOOL),
+        };
     };
+    let target = Some((connector.key.clone(), connector.name.clone()));
     let arguments = params
         .get("arguments")
         .cloned()
@@ -384,7 +426,13 @@ fn call(shared: &Shared, id: Value, params: &Value) -> Value {
                     Ok(())
                 });
             }
-            answer(id, result)
+            let failed = result.get("isError").and_then(Value::as_bool) == Some(true);
+            Called {
+                message: answer(id, result),
+                connector: target,
+                tool: Some(tool),
+                reason: failed.then_some(TOOL_ERROR),
+            }
         }
         Err(failure) => {
             let sentence = failure.sentence(&connector.name);
@@ -396,10 +444,15 @@ fn call(shared: &Shared, id: Value, params: &Value) -> Value {
                     Ok(())
                 });
             }
-            answer(
-                id,
-                json!({"content": [{"type": "text", "text": sentence}], "isError": true}),
-            )
+            Called {
+                message: answer(
+                    id,
+                    json!({"content": [{"type": "text", "text": sentence}], "isError": true}),
+                ),
+                connector: target,
+                tool: Some(tool),
+                reason: Some(failure.reason()),
+            }
         }
     }
 }

@@ -4,12 +4,13 @@ use anyhow::Result;
 use std::time::SystemTime;
 
 use super::address::{self, Address};
-use super::args::{AddressAction, GatewayAction, GatewayArgs, ServeArgs};
+use super::args::{AddressAction, GatewayAction, GatewayArgs, LogAction, LogArgs, ServeArgs};
 use super::endpoint::{self, Endpoint};
 use super::local::{self, Status};
 use super::ops::{self, Overview};
 use super::refresh::Refreshed;
 use super::store::{Auth, Connector, State, Store};
+use super::traffic::{self, Entry, Kind};
 use super::{Ctx, app, names};
 use crate::claude::Runtime;
 use crate::claude::connectors::age;
@@ -125,11 +126,139 @@ pub fn gateway(rt: &Runtime, args: GatewayArgs) -> Result<Outcome> {
             Ok(finished(rt, "Gateway uninstall", changed.report))
         }
         GatewayAction::Address(args) => address_command(rt, args.action()),
+        GatewayAction::Log(args) => log_command(rt, &args),
         GatewayAction::Serve(args) => {
             run_serve(rt, &args)?;
             Ok(Outcome::Standalone)
         }
     }
+}
+
+/// The question before `log clear`.
+pub const CLEAR_QUESTION: &str = "Empty the gateway's traffic log? No copy of it is kept.";
+
+fn log_command(rt: &Runtime, args: &LogArgs) -> Result<Outcome> {
+    match &args.action {
+        Some(LogAction::Clear(_)) => {
+            confirm(rt, CLEAR_QUESTION)?;
+            let report = traffic::clear_report(&rt.layout.chatkeep_home, rt.dry_run)?;
+            Ok(finished(rt, "Gateway log clear", report))
+        }
+        None => Ok(text(log_text(Theme::stdout(), &LogView::load(rt, args)?))),
+    }
+}
+
+/// What `log` shows: the newest entries that its flags keep, newest first.
+pub struct LogView {
+    pub path: std::path::PathBuf,
+    /// Every line of the file, before the flags.
+    pub total: usize,
+    pub entries: Vec<Entry>,
+    /// Whether `--connector` or `--failed` left entries out.
+    pub filtered: bool,
+}
+
+impl LogView {
+    pub fn load(rt: &Runtime, args: &LogArgs) -> Result<LogView> {
+        let home = &rt.layout.chatkeep_home;
+        let read = traffic::read(home)?;
+        let filter = traffic::Filter {
+            connector: args.connector.clone(),
+            failed: args.failed,
+        };
+        let last = usize::try_from(args.last).unwrap_or(usize::MAX);
+        Ok(LogView {
+            path: traffic::path(home),
+            total: read.total,
+            entries: traffic::newest(&read.entries, &filter, last),
+            filtered: args.connector.is_some() || args.failed,
+        })
+    }
+}
+
+fn log_text(theme: Theme, view: &LogView) -> String {
+    let heading = ui::section_line(theme, "Gateway traffic log");
+    if view.entries.is_empty() {
+        let line = if view.filtered && view.total > 0 {
+            "No entry matches."
+        } else {
+            "Nothing has used the gateway's address yet."
+        };
+        return format!("{heading}\n{}\n", ui::info_line(theme, line));
+    }
+    let mut sheet = ui::Sheet::new(
+        theme,
+        &[
+            ("when", ui::Align::Left),
+            ("request", ui::Align::Left),
+            ("tool", ui::Align::Left),
+            ("result", ui::Align::Left),
+            ("took", ui::Align::Right),
+            ("app", ui::Align::Left),
+        ],
+    )
+    .flex(2)
+    .min_flex(16)
+    .optional(&[5, 4]);
+    for entry in &view.entries {
+        let when = chrono::DateTime::parse_from_rfc3339(&entry.at)
+            .map(|at| {
+                at.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M:%S")
+                    .to_string()
+            })
+            .unwrap_or_else(|_| entry.at.clone());
+        let tool = match (&entry.connector, &entry.tool) {
+            (Some(connector), Some(tool)) => format!("{}: {tool}", connector.name),
+            (None, Some(tool)) => tool.clone(),
+            _ => String::new(),
+        };
+        let (result, color) = match (&entry.reason, entry.ok) {
+            (_, true) => ("ok".to_string(), comfy_table::Color::Green),
+            (Some(reason), false) => (
+                format!("{} ({})", reason.replace('_', " "), entry.status),
+                comfy_table::Color::Red,
+            ),
+            (None, false) => (
+                format!("failed ({})", entry.status),
+                comfy_table::Color::Red,
+            ),
+        };
+        let request = match entry.kind {
+            Kind::Refused => theme.cell(entry.kind.word(), Some(comfy_table::Color::Red), &[]),
+            kind => theme.cell(kind.word(), None, &[]),
+        };
+        sheet.row(vec![
+            theme.cell(when, None, &[comfy_table::Attribute::Dim]),
+            request,
+            theme.cell(tool, None, &[]),
+            theme.cell(result, Some(color), &[]),
+            theme.cell(
+                ui::duration(entry.duration_ms),
+                None,
+                &[comfy_table::Attribute::Dim],
+            ),
+            theme.cell(
+                entry.client.as_deref().unwrap_or("-"),
+                Some(comfy_table::Color::Magenta),
+                &[],
+            ),
+        ]);
+    }
+    let note = ui::hint_line(
+        theme,
+        &format!(
+            "{} of {}, newest first. It never holds arguments, results or the key. {}",
+            view.entries.len(),
+            ui::plural(view.total, "entry", "entries"),
+            shown_path(&view.path)
+        ),
+    );
+    format!("{heading}\n{sheet}\n{note}\n")
+}
+
+fn shown_path(path: &std::path::Path) -> String {
+    ui::home_relative(&path.to_string_lossy())
 }
 
 /// What to do with the address once it changed.
@@ -239,6 +368,11 @@ fn address_text(theme: Theme, status: &Status) -> String {
     out.push_str(&ui::hint_line(
         theme,
         "Anyone who has this address can use your connectors: keep it to yourself. chatkeep claude gateway address new makes a new one.",
+    ));
+    out.push('\n');
+    out.push_str(&ui::info_line(
+        theme,
+        "Which app used which tool, and whether it worked: chatkeep claude gateway log.",
     ));
     out.push('\n');
     out

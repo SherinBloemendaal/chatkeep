@@ -192,6 +192,8 @@ Without `--tool`, a command that names a project runs for every tool that has it
 | `chatkeep claude gateway address`                | The gateway as one address for Claude Code, Cursor and other clients.  |
 | `chatkeep claude gateway address on`             | Keep that address answering in the background, from login on.          |
 | `chatkeep claude gateway address new`            | Make a new address when the old one leaked.                            |
+| `chatkeep claude gateway log`                    | Which app used which tool at the address, and whether it worked.       |
+| `chatkeep claude gateway log clear`              | Empty that log.                                                        |
 | `chatkeep claude plugins [ls]`                   | The plugins of every account, and the ones installed on this Mac.      |
 | `chatkeep claude plugins make-local [NAME]`      | Install an account's plugin in Claude Code, for every account.         |
 | `chatkeep claude plugins remove-local [NAME]`    | Uninstall such a plugin again.                                         |
@@ -540,6 +542,8 @@ What to know about it:
 - The address works on this Mac only. Nothing else on your network can reach it, and a web page cannot use it, not even one open on this Mac.
 - The address holds a key. Anyone who has the whole address can use your connectors, with your sign-ins, so treat it like a password. When it leaked, `chatkeep claude gateway address new` makes a new one and the old one stops working at once; give the new one to your clients.
 - The key is kept in `~/.chatkeep/gateway/address.json`, readable by you only, and is shown only by `chatkeep claude gateway address`, never in a log or an error.
+
+`chatkeep claude gateway log` shows what used the address, newest first: when, which app (the name it gives itself, else its `User-Agent`), which connector and tool, whether it worked and why not, how long it took, and the answer's HTTP status. Requests the address turned away, such as one with a wrong key, are in it too. `--last N` (default 50), `--connector NAME` and `--failed` narrow it down, and `chatkeep claude gateway log clear` empties it without keeping a copy. The log is `~/.chatkeep/gateway/traffic.jsonl`, readable by you only, and holds at most the newest 5,000 requests. It never holds the key or any other part of the address, what a call sent, what came back, or any message a server wrote: only a short reason word such as `wrong_key` or `unreachable`.
 
 What lives in an account, chatkeep cannot change. `chatkeep claude connectors todo` and `chatkeep claude plugins todo` list it per account: what to add or remove, the name and address to paste, where to click, and the page to open on claude.ai or in the desktop app. Those pages show the account that is signed in, so sign in with the account first.
 

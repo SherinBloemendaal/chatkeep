@@ -3,11 +3,13 @@ import SwiftUI
 
 /// A dialog of the gateway: its title with the explanation behind a question mark, what it asks,
 /// and its buttons at the bottom right, on the plain ground of every sheet.
-struct GatewayDialog<Content: View, Buttons: View>: View {
+struct GatewayDialog<Content: View, Leading: View, Buttons: View>: View {
     let title: String
     var help: String?
     var width: CGFloat = 460
     @ViewBuilder var content: () -> Content
+    /// Buttons at the bottom left, apart from the ones that close the dialog.
+    @ViewBuilder var leading: () -> Leading
     @ViewBuilder var buttons: () -> Buttons
 
     var body: some View {
@@ -20,6 +22,7 @@ struct GatewayDialog<Content: View, Buttons: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             GlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
+                    leading()
                     Spacer(minLength: 0)
                     buttons()
                 }
@@ -29,6 +32,18 @@ struct GatewayDialog<Content: View, Buttons: View>: View {
         .padding(20)
         .frame(width: width)
         .groundBackground()
+    }
+}
+
+extension GatewayDialog where Leading == EmptyView {
+    init(
+        title: String,
+        help: String? = nil,
+        width: CGFloat = 460,
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder buttons: @escaping () -> Buttons
+    ) {
+        self.init(title: title, help: help, width: width, content: content, leading: { EmptyView() }, buttons: buttons)
     }
 }
 
@@ -779,6 +794,209 @@ struct GatewayAddressPortSheet: View {
         guard let port, changeProblem == nil || run.error != nil else { return }
         run.run(CLI.gatewayAddressPort(port), with: app.runner) { response in
             app.connectors.addressChanged(in: app)
+            if response != nil { dismiss() }
+        }
+    }
+}
+
+// MARK: - Traffic
+
+/// `claude gateway log`: every request that reached the address, newest first. Failed Only asks
+/// the tool with `--failed`; the tool's `total` is the whole log either way.
+struct GatewayTrafficSheet: View {
+    @State private var filter = GatewayTrafficFilter.all
+    @State private var log = Loadable<GatewayTrafficLog>()
+    /// The filter `log` was read with.
+    @State private var shownFilter: GatewayTrafficFilter?
+    @State private var isConfirmingClear = false
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    /// How many requests the whole log holds; `nil` while that is not read.
+    private var wholeTotal: Int? {
+        log.value?.total
+    }
+
+    /// The log read with the filter that is chosen now.
+    private var current: GatewayTrafficLog? {
+        shownFilter == filter ? log.value : nil
+    }
+
+    var body: some View {
+        let clear = GatewayTraffic.clearProblem(wholeTotal: wholeTotal)
+        let refresh = GatewayTraffic.refreshProblem(isLoading: log.isLoading)
+        GatewayDialog(title: GatewayTraffic.title, help: GatewayTraffic.help, width: 820) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    filterMenu
+                    Spacer(minLength: 8)
+                    if let current, let count = GatewayTraffic.count(current, filter: filter) {
+                        Text(count).foregroundStyle(.secondary)
+                    }
+                }
+                if let error = log.error {
+                    ErrorNotice(error: error, retry: load, dismiss: { log.error = nil })
+                }
+                content
+                    .frame(height: 420)
+            }
+        } leading: {
+            Button("Clear Log…") { isConfirmingClear = true }
+                .secondaryActionStyle()
+                .disabled(clear != nil)
+                .help(clear ?? "Remove every request from the log")
+        } buttons: {
+            Button("Refresh", action: load)
+                .secondaryActionStyle()
+                .disabled(refresh != nil)
+                .help(refresh ?? "Read the log again")
+            Button("Done") { dismiss() }
+                .primaryActionStyle()
+                .keyboardShortcut(.defaultAction)
+        }
+        .task { load() }
+        .onChange(of: filter) { load() }
+        .onDisappear { log.stop() }
+        .sheet(isPresented: $isConfirmingClear) {
+            ClearGatewayTrafficSheet(total: wholeTotal ?? 0, cleared: load)
+                .environment(app)
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu(filter.title) {
+            Picker("Show", selection: $filter) {
+                ForEach(GatewayTrafficFilter.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        .pillMenuStyle()
+        .fixedSize()
+        .help("Show every request, or only the ones that did not work")
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let current {
+            if current.entries.isEmpty {
+                let empty = GatewayTraffic.empty(filter, wholeTotal: wholeTotal)
+                ContentUnavailableView {
+                    Label(empty.title, systemImage: "arrow.left.arrow.right")
+                } description: {
+                    Text(empty.text)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .sectionCard()
+            } else {
+                table(current.entries)
+            }
+        } else if log.error == nil {
+            LoadingView(text: "Reading the traffic log…")
+        } else {
+            Color.clear
+        }
+    }
+
+    /// One row of the table: the log has no ids, and the same request can stand twice.
+    private struct Row: Identifiable {
+        let id: Int
+        let entry: GatewayTrafficLog.Entry
+    }
+
+    private func table(_ entries: [GatewayTrafficLog.Entry]) -> some View {
+        let rows = entries.enumerated().map { Row(id: $0.offset, entry: $0.element) }
+        let now = Date()
+        return Table(rows) {
+            TableColumn("Time") { row in
+                Text(GatewayTraffic.time(row.entry.at, now: now, calendar: .current))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .width(min: 70, ideal: 130)
+            TableColumn("App") { row in
+                TrafficCell(cell: GatewayTraffic.app(row.entry))
+            }
+            .width(min: 90, ideal: 140)
+            TableColumn("Connector") { row in
+                TrafficCell(cell: GatewayTraffic.connector(row.entry))
+            }
+            .width(min: 80, ideal: 120)
+            TableColumn("Tool") { row in
+                TrafficCell(cell: GatewayTraffic.tool(row.entry), monospaced: true)
+            }
+            .width(min: 90, ideal: 170)
+            TableColumn("Result") { row in
+                GatewayChipView(chip: GatewayTraffic.result(row.entry))
+            }
+            .width(min: 80, ideal: 90)
+            TableColumn("Took") { row in
+                Text(GatewayTraffic.duration(row.entry.durationMs))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 60, ideal: 70)
+        }
+        .sectionTableStyle()
+        .sectionCard()
+        .clipShape(RoundedRectangle(cornerRadius: Theme.sectionRadius, style: .continuous))
+    }
+
+    private func load() {
+        let requested = filter
+        log.load(CLI.gatewayLog(last: GatewayTraffic.last, failedOnly: requested.failedOnly), with: app.runner, { $0.data }) { _ in
+            shownFilter = requested
+        }
+    }
+}
+
+/// A cell of the traffic table: plain text, grey when it stands in for something the log does
+/// not name.
+private struct TrafficCell: View {
+    let cell: GatewayTrafficCell
+    var monospaced = false
+
+    var body: some View {
+        Text(cell.text)
+            .font(monospaced && !cell.placeholder ? .body.monospaced() : .body)
+            .foregroundStyle(cell.placeholder ? .secondary : .primary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(cell.text)
+    }
+}
+
+/// `claude gateway log clear`: every request goes, without a copy.
+struct ClearGatewayTrafficSheet: View {
+    let total: Int
+    let cleared: () -> Void
+    @State private var run = GatewayRun<Report>()
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GatewayDialog(title: GatewayTraffic.clearTitle) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(GatewayTraffic.clearText(total: total))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let error = run.error { DialogFailure(error, retry: clear) }
+            }
+        } buttons: {
+            DialogCancel(busy: run.isRunning) { dismiss() }
+            Button("Clear Log", role: .destructive, action: clear)
+                .destructiveActionStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(run.isRunning)
+        }
+        .interactiveDismissDisabled(run.isRunning)
+    }
+
+    private func clear() {
+        run.run(CLI.clearGatewayLog(), with: app.runner) { response in
+            cleared()
             if response != nil { dismiss() }
         }
     }

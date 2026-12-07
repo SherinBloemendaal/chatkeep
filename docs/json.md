@@ -191,7 +191,8 @@ as the plain `failed` it also is.
 `claude plugins todo`, `claude gateway ls`, `claude gateway add`, `claude gateway rename`,
 `claude gateway remove`, `claude gateway on`, `claude gateway off`, `claude gateway tools`,
 `claude gateway sign-in`, `claude gateway set-key`, `claude gateway sign-out`,
-`claude gateway refresh`, `claude gateway uninstall`,
+`claude gateway refresh`, `claude gateway uninstall`, `claude gateway log`,
+`claude gateway log clear`,
 `claude gateway address show` (also for `claude gateway address`), `claude gateway address on`,
 `claude gateway address off`, `claude gateway address new`, `claude gateway address port`,
 `claude gateway serve` (only in an `unsupported_in_json` error), and `version`.
@@ -2652,6 +2653,125 @@ Titles: `Gateway address on`, `Gateway address off`, `Gateway address new`,
 }
 ```
 
+### `claude gateway log`
+
+`chatkeep claude gateway log --json [--last N] [--connector NAME_OR_KEY] [--failed]` (default 50)
+
+What used the gateway's [address](#claude-gateway-address): one entry per request that reached
+it, newest first. `gateway serve --http` writes a line for every request at `/mcp/...`, also one it
+turned away, before it sends the answer. A notification (answered with 202), the event stream
+(`GET` with `Accept: text/event-stream`) and `GET /health` get no line. The file is
+`gateway/traffic.jsonl` in chatkeep's home, one JSON object per line, readable by the user only
+(mode 600). It holds at most 5,000 lines: a write that would make it longer first rewrites it to
+the newest 4,000 (the new line included), whole or not at all. A line that cannot be written is
+dropped; the request goes on as if nothing happened. A line that cannot be read is skipped.
+
+The log never holds the key or any part of the path, the arguments of a call, what came back,
+a request or answer body, a header other than the `User-Agent`, or a message a server wrote:
+only the reason words below.
+
+- `--last N`: at most N entries, 1 to 5000, counted from the newest after the filters.
+- `--connector NAME_OR_KEY`: only calls to that connector, by the `key` or `name` the entry
+  has (case ignored). A connector that was removed since still matches its old entries, and one
+  that matches nothing gives an empty list, not an error.
+- `--failed`: only entries with `ok` false, refused requests included.
+
+One result, `tool: "claude"`. `data`:
+
+| Field     | Type   | Meaning                                                               |
+| --------- | ------ | --------------------------------------------------------------------- |
+| `path`    | string | The log file.                                                         |
+| `total`   | int    | Every line in the file, before the filters, unreadable ones included. |
+| `shown`   | int    | How many entries `entries` has.                                       |
+| `entries` | array  | One [traffic entry](#traffic-entry) each, newest first.               |
+
+#### Traffic entry
+
+| Field         | Type           | Meaning                                                                                                                                                                                            |
+| ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `at`          | time           | When the request arrived.                                                                                                                                                                          |
+| `kind`        | string         | `call` (`tools/call`), `list` (`tools/list`), `start` (`initialize`), `refused` (turned away before the server read it), `other` (any other request that got an answer, such as `ping`).           |
+| `client`      | string or null | For `start`: `clientInfo.name` and `clientInfo.version` the client sent. Else, or without them, its `User-Agent`. Without control characters, at most 80 characters. `null` when there is neither. |
+| `connector`   | object or null | `{"key", "name"}` of the connector, for a call of a tool the gateway hands on. `null` otherwise.                                                                                                   |
+| `tool`        | string or null | For a call: the tool's own name on its server, without the prefix. For a tool the gateway does not hand on, the name as asked, at most 120 characters. `null` for every other kind.                |
+| `ok`          | bool           | Whether it worked. A call worked when its server answered without a JSON-RPC error and without `isError: true`.                                                                                    |
+| `reason`      | string or null | Why not, see below. `null` when `ok`.                                                                                                                                                              |
+| `duration_ms` | int            | From the arrival of the request until the answer was ready.                                                                                                                                        |
+| `status`      | int            | The HTTP status sent.                                                                                                                                                                              |
+
+The words of `reason`. New ones may be added: show an unknown one as "did not work".
+
+| `kind`    | `reason`               | When                                                                                                                          |
+| --------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `call`    | `unreachable`          | The server does not answer, or chatkeep was still renewing its sign-in.                                                       |
+| `call`    | `sign_in_needed`       | The connector is not signed in, or its sign-in ran out and could not be renewed.                                              |
+| `call`    | `key_refused`          | The server refused the key chatkeep has for it.                                                                               |
+| `call`    | `keychain_unavailable` | chatkeep could not read its sign-in from the Keychain.                                                                        |
+| `call`    | `bad_answer`           | The server answered with an error (a JSON-RPC error too), or not like an MCP server.                                          |
+| `call`    | `tool_error`           | The tool answered, with `isError: true`.                                                                                      |
+| `call`    | `unknown_tool`         | The gateway hands on no tool of that name (switched off, its connector off or signed out, or never there), or none was named. |
+| `other`   | `unknown_method`       | The server has no such method (JSON-RPC `-32601`).                                                                            |
+| `refused` | `wrong_key`            | A wrong or missing key, or a path other than `/mcp/KEY` (404).                                                                |
+| `refused` | `origin`               | The request had an `Origin` header, as one from a web page has (403).                                                         |
+| `refused` | `host`                 | A `Host` other than `127.0.0.1:PORT` or `localhost:PORT` (403).                                                               |
+| `refused` | `method`               | A method other than `GET` and `POST` (405).                                                                                   |
+| `refused` | `accept`               | A `GET` without `Accept: text/event-stream` (406).                                                                            |
+| `refused` | `too_large`            | A body over 4 MiB (413).                                                                                                      |
+| `refused` | `protocol_version`     | An `MCP-Protocol-Version` header the server does not speak (400).                                                             |
+| `refused` | `invalid_json`         | A body that is no JSON, a batch, or no JSON-RPC message (400).                                                                |
+
+```json
+{
+  "ok": true,
+  "command": "claude gateway log",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "path": "/Users/me/.chatkeep/gateway/traffic.jsonl",
+        "total": 123,
+        "shown": 2,
+        "entries": [
+          {
+            "at": "2026-12-07T20:15:03Z",
+            "kind": "call",
+            "client": "claude-code 2.1.0",
+            "connector": { "key": "sentry", "name": "Sentry" },
+            "tool": "search_issues",
+            "ok": true,
+            "reason": null,
+            "duration_ms": 412,
+            "status": 200
+          },
+          {
+            "at": "2026-12-07T20:14:58Z",
+            "kind": "refused",
+            "client": "curl/8.7.1",
+            "connector": null,
+            "tool": null,
+            "ok": false,
+            "reason": "wrong_key",
+            "duration_ms": 0,
+            "status": 404
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+#### `claude gateway log clear`
+
+`chatkeep claude gateway log clear --json (-n | -y)`
+
+Empties the log. No copy of it is kept. A dry run counts the entries and empties nothing. When it
+is no dry run it is kept in chatkeep's history. `data` is the [Report](#report) plus `path` (the
+log file). Title: `Gateway log clear`. `applied` has one line, e.g.
+`"empty the traffic log (123 entries); no copy is kept"`; a log that is empty already gives
+`skipped: ["the traffic log is empty"]` and no `applied` line.
+
 ### `--version`
 
 `chatkeep --json --version`
@@ -2679,7 +2799,7 @@ sync), `claude sync set`, `claude sync add`, `claude sync rm`, `claude sync deci
 `claude gateway add`, `claude gateway rename`, `claude gateway remove`, `claude gateway on`,
 `claude gateway off`, `claude gateway tools` (with `--on`, `--off`, `--only` or `--all`),
 `claude gateway sign-in`, `claude gateway set-key`, `claude gateway sign-out`,
-`claude gateway uninstall`.
+`claude gateway uninstall`, `claude gateway log clear`.
 
 These write without asking and take neither flag, as without `--json`: `claude accounts name`,
 `claude sync auto on`, `claude sync auto off`, `queue add`.
@@ -2758,6 +2878,7 @@ Example (`chatkeep mv -n --json --profile default ~/projects/auth /tmp/new`):
 | `claude plugins make-local`, `claude plugins remove-local`                                                                                                         | `claude`             | Report plus fields, see [there](#claude-plugins-make-local)                       |
 | `claude gateway` writes                                                                                                                                            | `claude`             | Report plus fields, see [there](#claude-gateway-add-and-the-other-gateway-writes) |
 | `claude gateway address on`, `off`, `new`, `port`                                                                                                                  | `claude`             | Report plus fields, see [there](#the-address-writes)                              |
+| `claude gateway log clear`                                                                                                                                         | `claude`             | Report plus `path`, see [there](#claude-gateway-log)                              |
 | `queue rm`, `queue clear`, `queue retry`                                                                                                                           | `null`               | Report: one `applied` line per entry, `"<verb> <id> <command>"`                   |
 | `queue execute`                                                                                                                                                    | `null`               | Report plus `entries`, see [queue execute](#queue-execute)                        |
 
@@ -3073,6 +3194,9 @@ without sessions (no `Mcp-Session-Id`):
 
 A port that another program uses makes it fail at once with `port_taken`. The line it writes to
 stderr names the port, never the key.
+
+Every request at `/mcp/...`, also one it turns away, gets a line in the
+[traffic log](#claude-gateway-log), never with the key, the body or a server's message.
 
 ### `split`
 

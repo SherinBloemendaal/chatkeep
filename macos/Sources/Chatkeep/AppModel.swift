@@ -47,6 +47,8 @@ enum Action {
     case turnOffGatewayAddress
     case newGatewayAddress
     case gatewayAddressPort(current: Int)
+    /// Every request that reached the address. Only Clear Log in it changes data.
+    case gatewayTraffic
     case makePluginLocal(Plugin)
     case removeLocalPlugin(Plugin)
 }

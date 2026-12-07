@@ -9,6 +9,10 @@
 //! - a `Host` other than `127.0.0.1:PORT` or `localhost:PORT`: a web page could otherwise
 //!   reach it through a name that points at 127.0.0.1;
 //! - a wrong or missing key: 404, the same as any other path, with no hint.
+//!
+//! Every request at the address, refused or not, gets a line in the traffic log (see
+//! [`traffic`](super::traffic)), written before the answer goes out. Notifications, the event
+//! stream and `/health` get none.
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -19,12 +23,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response, StatusCode};
 
 use super::Ctx;
 use super::address::Address;
-use super::serve::{self, Core, Step};
+use super::serve::{self, Called, Core, Step};
+use super::traffic::{self, Entry, Kind, Target};
 use crate::ui;
 
 /// The largest request body taken.
@@ -35,6 +40,8 @@ pub struct Settings {
     pub core: serve::Settings,
     /// How often an open event stream gets a comment line, so a client that is gone shows.
     pub keep_alive: Duration,
+    /// How long the traffic log may grow.
+    pub traffic: traffic::Limits,
 }
 
 impl Default for Settings {
@@ -42,6 +49,7 @@ impl Default for Settings {
         Self {
             core: serve::Settings::default(),
             keep_alive: Duration::from_secs(15),
+            traffic: traffic::Limits::default(),
         }
     }
 }
@@ -143,6 +151,7 @@ struct Shared {
     port: u16,
     streams: Arc<Streams>,
     keep_alive: Duration,
+    traffic: traffic::Log,
 }
 
 pub fn port_taken(port: u16) -> anyhow::Error {
@@ -180,6 +189,7 @@ impl Endpoint {
         let key = Key {
             home: ctx.home.clone(),
         };
+        let traffic = traffic::Log::new(&ctx.home, settings.traffic);
         let core = Core::start(ctx, settings.core, notify);
         let handle = Handle {
             stop: Arc::new(AtomicBool::new(false)),
@@ -194,6 +204,7 @@ impl Endpoint {
                 port,
                 streams,
                 keep_alive: settings.keep_alive,
+                traffic,
             }),
             handle,
         })
@@ -235,6 +246,80 @@ fn make_header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("a valid header")
 }
 
+/// The reason words of a refused request.
+mod refused {
+    pub const WRONG_KEY: &str = "wrong_key";
+    pub const ORIGIN: &str = "origin";
+    pub const HOST: &str = "host";
+    pub const METHOD: &str = "method";
+    pub const ACCEPT: &str = "accept";
+    pub const TOO_LARGE: &str = "too_large";
+    pub const PROTOCOL_VERSION: &str = "protocol_version";
+    pub const INVALID_JSON: &str = "invalid_json";
+}
+
+/// A request as the traffic log sees it: when it came, and the client's own `User-Agent`.
+struct Visit {
+    at: String,
+    arrived: Instant,
+    agent: Option<String>,
+}
+
+impl Visit {
+    fn of(request: &Request) -> Self {
+        Self {
+            at: traffic::now(),
+            arrived: Instant::now(),
+            agent: header(request, "User-Agent")
+                .and_then(|agent| traffic::clean(agent, traffic::CLIENT_MAX)),
+        }
+    }
+}
+
+/// One line for the traffic log.
+struct Line {
+    kind: Kind,
+    /// A name the request gave itself, before the `User-Agent`.
+    client: Option<String>,
+    connector: Option<Target>,
+    tool: Option<String>,
+    reason: Option<&'static str>,
+}
+
+impl Line {
+    fn of(kind: Kind) -> Self {
+        Self {
+            kind,
+            client: None,
+            connector: None,
+            tool: None,
+            reason: None,
+        }
+    }
+
+    fn refused(reason: &'static str) -> Self {
+        Self {
+            reason: Some(reason),
+            ..Self::of(Kind::Refused)
+        }
+    }
+}
+
+fn record(shared: &Shared, visit: &Visit, line: Line, status: u16) {
+    let entry = Entry {
+        at: visit.at.clone(),
+        kind: line.kind,
+        client: line.client.or_else(|| visit.agent.clone()),
+        connector: line.connector,
+        tool: line.tool,
+        ok: line.reason.is_none(),
+        reason: line.reason.map(str::to_string),
+        duration_ms: u64::try_from(visit.arrived.elapsed().as_millis()).unwrap_or(u64::MAX),
+        status,
+    };
+    shared.traffic.write(&entry);
+}
+
 fn empty(request: Request, status: u16) {
     let _ = request.respond(Response::empty(StatusCode(status)));
 }
@@ -251,6 +336,12 @@ fn send_json(request: Request, status: u16, body: &Value) {
     let _ = request.respond(response);
 }
 
+/// Turn the request away with `status` and no body, and log it.
+fn refuse(shared: &Shared, visit: &Visit, request: Request, status: u16, reason: &'static str) {
+    record(shared, visit, Line::refused(reason), status);
+    empty(request, status);
+}
+
 fn host_allowed(request: &Request, port: u16) -> bool {
     let Some(host) = header(request, "Host") else {
         return false;
@@ -261,16 +352,28 @@ fn host_allowed(request: &Request, port: u16) -> bool {
 }
 
 fn handle(shared: &Shared, request: Request) {
-    if header(&request, "Origin").is_some() || !host_allowed(&request, shared.port) {
-        return empty(request, 403);
-    }
+    let visit = Visit::of(&request);
     let path = request
         .url()
         .split('?')
         .next()
         .unwrap_or_default()
         .to_string();
-    if path == "/health" {
+    // The health check is no request at the address: it carries no key and is not logged.
+    let health = path == "/health";
+    if header(&request, "Origin").is_some() {
+        if health {
+            return empty(request, 403);
+        }
+        return refuse(shared, &visit, request, 403, refused::ORIGIN);
+    }
+    if !host_allowed(&request, shared.port) {
+        if health {
+            return empty(request, 403);
+        }
+        return refuse(shared, &visit, request, 403, refused::HOST);
+    }
+    if health {
         if *request.method() != Method::Get {
             return not_allowed(request, "GET");
         }
@@ -281,14 +384,20 @@ fn handle(shared: &Shared, request: Request) {
         );
     }
     let Some(given) = path.strip_prefix("/mcp/") else {
-        return empty(request, 404);
+        return refuse(shared, &visit, request, 404, refused::WRONG_KEY);
     };
     if !shared.key.matches(given) {
-        return empty(request, 404);
+        return refuse(shared, &visit, request, 404, refused::WRONG_KEY);
     }
     if let Some(version) = header(&request, "MCP-Protocol-Version")
         && !serve::VERSIONS.contains(&version)
     {
+        record(
+            shared,
+            &visit,
+            Line::refused(refused::PROTOCOL_VERSION),
+            400,
+        );
         return send_json(
             request,
             400,
@@ -300,18 +409,32 @@ fn handle(shared: &Shared, request: Request) {
         );
     }
     match request.method() {
-        Method::Post => post(shared, request),
-        Method::Get => stream(shared, request),
-        _ => not_allowed(request, "GET, POST"),
+        Method::Post => post(shared, &visit, request),
+        Method::Get => stream(shared, &visit, request),
+        _ => {
+            record(shared, &visit, Line::refused(refused::METHOD), 405);
+            not_allowed(request, "GET, POST")
+        }
     }
 }
 
-fn post(shared: &Shared, mut request: Request) {
+/// The name and version a client gives in `initialize`.
+fn client_info(message: &Value) -> Option<String> {
+    let info = message.get("params")?.get("clientInfo")?;
+    let name = info.get("name")?.as_str()?;
+    let whole = match info.get("version").and_then(Value::as_str) {
+        Some(version) => format!("{name} {version}"),
+        None => name.to_string(),
+    };
+    traffic::clean(&whole, traffic::CLIENT_MAX)
+}
+
+fn post(shared: &Shared, visit: &Visit, mut request: Request) {
     if request
         .body_length()
         .is_some_and(|length| length > MAX_BODY)
     {
-        return empty(request, 413);
+        return refuse(shared, visit, request, 413, refused::TOO_LARGE);
     }
     let mut body = Vec::new();
     if request
@@ -320,29 +443,81 @@ fn post(shared: &Shared, mut request: Request) {
         .read_to_end(&mut body)
         .is_err()
     {
-        return empty(request, 400);
+        return refuse(shared, visit, request, 400, refused::INVALID_JSON);
     }
     if body.len() > MAX_BODY {
-        return empty(request, 413);
+        return refuse(shared, visit, request, 413, refused::TOO_LARGE);
     }
     let text = String::from_utf8_lossy(&body);
-    match shared.core.step(text.trim()) {
-        Step::Reply(message) => send_json(request, 200, &message),
-        Step::Refused(message) => send_json(request, 400, &message),
+    let message = match serve::parse(text.trim()) {
+        Ok(message) => message,
+        Err(refused) => {
+            let step = Step::Refused(refused);
+            return answer(shared, visit, request, step, Line::of(Kind::Other));
+        }
+    };
+    let method = message
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let line = match method.as_str() {
+        "initialize" => Line {
+            client: client_info(&message),
+            ..Line::of(Kind::Start)
+        },
+        "tools/list" => Line::of(Kind::List),
+        "tools/call" => Line::of(Kind::Call),
+        _ => Line::of(Kind::Other),
+    };
+    let step = shared.core.step_value(message);
+    answer(shared, visit, request, step, line)
+}
+
+/// Send what the server made of one message, and log it.
+fn answer(shared: &Shared, visit: &Visit, request: Request, step: Step, line: Line) {
+    match step {
+        Step::Reply(message) => {
+            let line = Line {
+                reason: message
+                    .get("error")
+                    .is_some()
+                    .then_some(serve::UNKNOWN_METHOD),
+                ..line
+            };
+            record(shared, visit, line, 200);
+            send_json(request, 200, &message);
+        }
+        Step::Refused(message) => {
+            record(shared, visit, Line::refused(refused::INVALID_JSON), 400);
+            send_json(request, 400, &message);
+        }
         Step::Quiet => empty(request, 202),
         Step::Call { id, params } => {
-            let message = shared.core.call(id, &params);
+            let Called {
+                message,
+                connector,
+                tool,
+                reason,
+            } = shared.core.call(id, &params);
+            let line = Line {
+                connector: connector.map(|(key, name)| Target { key, name }),
+                tool,
+                reason,
+                ..line
+            };
+            record(shared, visit, line, 200);
             send_json(request, 200, &message);
         }
     }
 }
 
 /// An event stream that carries what the server sends by itself, until the client goes.
-fn stream(shared: &Shared, request: Request) {
+fn stream(shared: &Shared, visit: &Visit, request: Request) {
     let accepts = header(&request, "Accept")
         .is_some_and(|accept| accept.to_ascii_lowercase().contains("text/event-stream"));
     if !accepts {
-        return empty(request, 406);
+        return refuse(shared, visit, request, 406, refused::ACCEPT);
     }
     let (messages, _live) = shared.streams.open();
     let mut out = request.into_writer();

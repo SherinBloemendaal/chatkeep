@@ -32,6 +32,7 @@ pub mod service;
 pub mod signin;
 pub mod store;
 pub mod tokens;
+pub mod traffic;
 
 use anyhow::Result;
 use std::io::{IsTerminal, Read};

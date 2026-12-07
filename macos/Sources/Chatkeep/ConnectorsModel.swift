@@ -113,6 +113,11 @@ final class ConnectorsModel {
         addressProblem { state, _ in problem(state) }
     }
 
+    /// Why Traffic cannot be opened now, for the page and the menu bar.
+    var trafficProblem: String? {
+        GatewayAddressPart.trafficProblem(address, isReading: isLoadingAddress)
+    }
+
     /// Whether the address is on and answering; `.off` while it is not read yet.
     var addressStatus: GatewayAddressPart.Status {
         address.map(GatewayAddressPart.status) ?? .off
@@ -424,6 +429,9 @@ struct ConnectorsMenu: Commands {
                     .disabled(copy != nil)
                 Button(MenuTitle.make("Copy Claude Code Command", unavailable: command)) { model.copyClaudeCodeCommand() }
                     .disabled(command != nil)
+                let traffic = model.trafficProblem
+                Button(MenuTitle.make("Traffic…", unavailable: traffic)) { app.present(.gatewayTraffic) }
+                    .disabled(traffic != nil)
                 Divider()
                 Button(MenuTitle.make("New Address…", unavailable: new)) { app.present(.newGatewayAddress) }
                     .disabled(new != nil)

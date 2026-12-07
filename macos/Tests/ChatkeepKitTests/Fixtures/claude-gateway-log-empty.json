@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "command": "claude gateway log",
+  "dry_run": false,
+  "results": [
+    {
+      "tool": "claude",
+      "data": {
+        "path": "/Users/me/.chatkeep/gateway/traffic.jsonl",
+        "total": 0,
+        "shown": 0,
+        "entries": []
+      }
+    }
+  ]
+}
