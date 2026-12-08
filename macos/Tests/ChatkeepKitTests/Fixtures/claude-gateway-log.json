@@ -14,7 +14,7 @@
             "at": "2026-12-07T20:15:03Z",
             "kind": "call",
             "client": "claude-code 2.1.0",
-            "connector": {"key": "sentry", "name": "Sentry"},
+            "connector": { "key": "sentry", "name": "Sentry" },
             "tool": "search_issues",
             "ok": true,
             "reason": null,
@@ -25,7 +25,7 @@
             "at": "2026-12-07T20:14:58Z",
             "kind": "call",
             "client": "cursor 1.7",
-            "connector": {"key": "linear", "name": "Linear"},
+            "connector": { "key": "linear", "name": "Linear" },
             "tool": "list_issues",
             "ok": false,
             "reason": "sign_in_needed",
@@ -91,7 +91,7 @@
             "at": "2026-12-06T07:59:59Z",
             "kind": "call",
             "client": "claude-code 2.1.0",
-            "connector": {"key": "sentry", "name": "Sentry"}
+            "connector": { "key": "sentry", "name": "Sentry" }
           }
         ]
       }
