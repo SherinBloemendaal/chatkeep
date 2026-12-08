@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod app_storage;
 pub mod claude_home;
 pub mod page_store;
 

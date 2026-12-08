@@ -1024,8 +1024,9 @@ fn every_command_answers_in_json() {
     assert_eq!(
         list["accounts"][0],
         json!({
-            "account": A, "organization": "org-a", "member": format!("{A}/org-a"),
-            "label": "Work", "name": "Work", "email": null, "signed_in": false,
+            "account": A, "organization": "org-a", "organization_name": null,
+            "member": format!("{A}/org-a"),
+            "label": "Work", "name": "Work", "email": null, "full_name": null, "signed_in": false,
             "known": true, "seen_at": list["accounts"][0]["seen_at"], "records": 1,
         })
     );

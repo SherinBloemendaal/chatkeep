@@ -182,6 +182,45 @@ struct AccountLabelsTests {
         #expect(labels.label("Odd", member: "no-slash") == "Odd")
         #expect(AccountLabels(members: []).label("Work", member: "a/alpha") == "Work")
     }
+
+    @Test("An organization goes by its name when the tool knows it")
+    func named() {
+        let labels = AccountLabels(
+            members: ["a/alpha", "a/zeta", "a/omega", "b/alpha"],
+            organizationNames: ["alpha": "Acme", "b-only": "Other"]
+        )
+        #expect(labels.label("Work", member: "a/alpha") == "Work (Acme)")
+        #expect(labels.label("Work", member: "a/omega") == "Work (organization 2)")
+        #expect(labels.label("Work", member: "a/zeta") == "Work (organization 3)")
+        // One organization: nothing to tell apart, so no name is added.
+        #expect(labels.label("Personal", member: "b/alpha") == "Personal")
+    }
+
+    @Test("Two organizations of one account with the same name are numbered")
+    func sameName() {
+        let labels = AccountLabels(members: ["a/alpha", "a/zeta"], organizationNames: ["alpha": "Acme", "zeta": "Acme"])
+        #expect(labels.label("Work", member: "a/alpha") == "Work (organization 1)")
+        #expect(labels.label("Work (Acme)", member: "a/zeta") == "Work (organization 2)")
+    }
+}
+
+@Suite("Who an account is, in a tooltip")
+struct AccountIdentityTests {
+    @Test("The person's name comes before the address, unless the account has a name of its own")
+    func tooltip() {
+        #expect(AccountIdentity.tooltip(name: nil, fullName: "Sam Example", email: "me@work.test") == "Sam Example, me@work.test")
+        #expect(AccountIdentity.tooltip(name: "Work", fullName: "Sam Example", email: "me@work.test") == "me@work.test")
+        #expect(AccountIdentity.tooltip(name: " ", fullName: "Sam Example", email: nil) == "Sam Example")
+        #expect(AccountIdentity.tooltip(name: nil, fullName: nil, email: "me@work.test") == "me@work.test")
+        #expect(AccountIdentity.tooltip(name: "Work", fullName: "Sam Example", email: nil) == "Unknown e-mail address")
+        #expect(AccountIdentity.tooltip(name: nil, fullName: nil, email: nil) == "Unknown e-mail address")
+    }
+
+    @Test("Rows without an organization or without a name add no name")
+    func names() {
+        let names = AccountIdentity.organizationNames([("alpha", "Acme"), ("zeta", nil), (nil, "Lost"), ("alpha", "Acme")])
+        #expect(names == ["alpha": "Acme"])
+    }
 }
 
 @Suite("One save at a time")
@@ -223,6 +262,18 @@ struct KnownMembersTests {
         #expect(second.labels.label("Work", member: "a/zeta") == "Work (organization 2)")
         #expect(first.labels.label("Work", member: "a/alpha") == second.labels.label("Work", member: "a/alpha"))
     }
+
+    @Test("A name of an organization that a list learns later shows at once")
+    func namesArriveLater() {
+        var names: [String: String] = [:]
+        let known = KnownMembers()
+        known.register { ["a/alpha", "a/zeta"] }
+        known.registerOrganizationNames { names }
+        #expect(known.labels.label("Work", member: "a/zeta") == "Work (organization 2)")
+        names = ["zeta": "Acme"]
+        #expect(known.labels.label("Work", member: "a/zeta") == "Work (Acme)")
+        #expect(known.labels.label("Work", member: "a/alpha") == "Work (organization 1)")
+    }
 }
 
 @Suite("Labels the tool already told apart")
@@ -232,6 +283,15 @@ struct ToolLabelTests {
         let labels = AccountLabels(members: ["a/3ab1ac9b-1", "a/c4c4271d-2"])
         #expect(labels.label("Work (org 3ab1ac9b)", member: "a/3ab1ac9b-1") == "Work (organization 1)")
         #expect(labels.label("Work (org c4c4271d)", member: "a/c4c4271d-2") == "Work (organization 2)")
+    }
+
+    @Test("The name of an organization the tool added is not shown twice")
+    func theOrganizationNameIsShownOnce() {
+        let labels = AccountLabels(members: ["a/3ab1ac9b-1", "a/c4c4271d-2"], organizationNames: ["3ab1ac9b-1": "Acme"])
+        #expect(labels.label("Work (Acme)", member: "a/3ab1ac9b-1") == "Work (Acme)")
+        #expect(labels.label("Work (org 3ab1ac9b)", member: "a/3ab1ac9b-1") == "Work (Acme)")
+        #expect(labels.label("Work (org c4c4271d)", member: "a/c4c4271d-2") == "Work (organization 2)")
+        #expect(AccountLabels.withoutOrganization("(Acme)", named: "Acme") == "(Acme)")
     }
 
     @Test("A name that only looks like it is kept")

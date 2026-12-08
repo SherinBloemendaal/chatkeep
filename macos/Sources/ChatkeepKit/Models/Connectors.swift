@@ -4,12 +4,15 @@ import Foundation
 public struct ConnectorAccount: Codable, Sendable, Hashable, Identifiable {
     public var account: String
     public var organization: String
+    /// The name of the organization, when the tool knows it; `nil` from an older tool too.
+    public var organizationName: String? = nil
     /// `account/organization`.
     public var member: String
     /// Its name, else its e-mail address, else the start of its id.
     public var label: String
     public var name: String?
     public var email: String?
+    public var fullName: String? = nil
     /// Whether the desktop app is signed in with this account now.
     public var signedIn: Bool
     /// Whether what it lacks can be told: its newest chat that lists connectors is recent, or

@@ -39,6 +39,7 @@ console = "0.16"
 unicode-width = "0.2"
 sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
 rusty-leveldb = "3.0.3"
+snap = "1.1"
 tiny_http = "0.12"
 
 [target.'cfg(unix)'.dependencies]

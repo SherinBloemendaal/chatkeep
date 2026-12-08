@@ -1,6 +1,10 @@
-//! Who the desktop app's accounts are. The app keeps an account only as an id, so chatkeep
-//! learns an account's e-mail address where Claude Code writes it down on this machine, and
-//! lets the user give each account a name. Commands then show and accept those instead of ids.
+//! Who the desktop app's accounts are. The app lists an account only by its id, so chatkeep
+//! learns an account's e-mail address, and the names of the person and of the organizations,
+//! where this machine has them: where Claude Code writes them down, and in the storage of the
+//! desktop app (see [`app`]). The user can give each account a name too. Commands then show
+//! and accept those instead of ids.
+
+pub mod app;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -12,13 +16,27 @@ use std::path::{Path, PathBuf};
 use super::{Layout, Runtime, config};
 use crate::engine::fsops::write_atomic;
 
-/// One account as Claude Code wrote it down somewhere: its id, and what else was there.
+/// One account as it is written down somewhere on this machine: its id, and what else was
+/// there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
     pub account: String,
+    /// The organization the account was used with there.
     pub organization: Option<String>,
     pub organization_name: Option<String>,
     pub email: Option<String>,
+    /// The name of the person.
+    pub full_name: Option<String>,
+    /// Every organization the source lists the account as a member of.
+    pub memberships: Vec<Organization>,
+}
+
+/// An organization of an account: its id, and its name where the source has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Organization {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// The account a Claude Code session runs with, from the variables the desktop app starts it
@@ -28,8 +46,8 @@ pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Option<Seen> {
     Some(Seen {
         account: filled("CLAUDE_CODE_ACCOUNT_UUID")?,
         organization: filled("CLAUDE_CODE_ORGANIZATION_UUID"),
-        organization_name: None,
         email: filled("CLAUDE_CODE_USER_EMAIL"),
+        ..Seen::default()
     })
 }
 
@@ -54,6 +72,7 @@ pub fn last_login(layout: &Layout) -> Result<Option<Seen>> {
         organization: text("organizationUuid"),
         organization_name: text("organizationName"),
         email: text("emailAddress"),
+        ..Seen::default()
     }))
 }
 
@@ -67,6 +86,12 @@ pub struct Book {
     /// them is gone, so an account the app no longer uses still has a face.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub emails: BTreeMap<String, String>,
+    /// The name of the person behind an account, by account id, kept in the same way.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub full_names: BTreeMap<String, String>,
+    /// The names of organizations, by organization id, kept in the same way.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub organizations: BTreeMap<String, String>,
 }
 
 pub fn book_path(home: &Path) -> PathBuf {
@@ -91,42 +116,51 @@ fn save(home: &Path, book: &Book) -> Result<()> {
     )
 }
 
-/// Every account Claude Code wrote down on this machine with its e-mail address.
-pub fn sightings(rt: &Runtime) -> Result<Vec<Seen>> {
+/// The accounts Claude Code is or was last signed in with: the one of the session chatkeep
+/// runs in, and the last login.
+pub fn logins(rt: &Runtime) -> Result<Vec<Seen>> {
     let mut found: Vec<Seen> = rt.session_account.iter().cloned().collect();
     found.extend(last_login(&rt.layout)?);
     Ok(found)
 }
 
-/// The book, with every e-mail address seen now added. The additions are saved, except in a
-/// dry run; a book that cannot be saved still serves this run.
+/// Every account this machine says something about now: what the desktop app's storage
+/// shows, then what Claude Code wrote down. Where two disagree, the later one counts.
+pub fn sightings(rt: &Runtime) -> Result<Vec<Seen>> {
+    seen_now(rt, !rt.dry_run)
+}
+
+/// With `remember`, the look at the app's storage is saved so the next one is quick.
+fn seen_now(rt: &Runtime, remember: bool) -> Result<Vec<Seen>> {
+    let mut found = app::open_account(&rt.layout, remember);
+    found.extend(logins(rt)?);
+    Ok(found)
+}
+
+/// The book, with everything seen now added. The additions are saved, except in a dry run; a
+/// book that cannot be saved still serves this run.
 pub fn book(rt: &Runtime) -> Result<Book> {
-    let (book, learned) = with_sightings(rt)?;
+    let (book, learned) = with_sightings(rt, !rt.dry_run)?;
     if learned && !rt.dry_run {
         save(&rt.layout.chatkeep_home, &book)?;
     }
     Ok(book)
 }
 
-/// The book with every e-mail address seen now added, for a command that only reads: nothing
-/// is saved.
+/// The book with everything seen now added, for a command that only reads: nothing is saved.
 pub fn book_unsaved(rt: &Runtime) -> Result<Book> {
-    Ok(with_sightings(rt)?.0)
+    Ok(with_sightings(rt, false)?.0)
 }
 
-/// The book as saved, with every e-mail address seen now added, and whether that added one.
-fn with_sightings(rt: &Runtime) -> Result<(Book, bool)> {
-    let mut book = load(&rt.layout.chatkeep_home)?;
-    let mut learned = false;
-    for seen in sightings(rt)? {
-        let Some(email) = seen.email else {
-            continue;
-        };
-        if book.emails.get(&seen.account) != Some(&email) {
-            book.emails.insert(seen.account, email);
-            learned = true;
-        }
+/// The book as saved, with everything seen now added, and whether that changed it. A look
+/// that finds nothing changes nothing.
+fn with_sightings(rt: &Runtime, remember: bool) -> Result<(Book, bool)> {
+    let saved = load(&rt.layout.chatkeep_home)?;
+    let mut book = saved.clone();
+    for seen in seen_now(rt, remember)? {
+        book.learn(seen);
     }
+    let learned = book != saved;
     Ok((book, learned))
 }
 
@@ -168,12 +202,48 @@ fn valid_name(name: &str) -> Result<()> {
 }
 
 impl Book {
+    /// Add what one sighting says. What it does not say stays as it was.
+    fn learn(&mut self, seen: Seen) {
+        if let Some(email) = seen.email {
+            self.emails.insert(seen.account.clone(), email);
+        }
+        if let Some(full_name) = seen.full_name {
+            self.full_names.insert(seen.account, full_name);
+        }
+        let used = seen.organization.map(|id| Organization {
+            id,
+            name: seen.organization_name,
+        });
+        for organization in seen.memberships.into_iter().chain(used) {
+            if let Some(name) = organization.name {
+                self.organizations.insert(organization.id, name);
+            }
+        }
+    }
+
     pub fn name(&self, account: &str) -> Option<&str> {
         self.names.get(account).map(String::as_str)
     }
 
     pub fn email(&self, account: &str) -> Option<&str> {
         self.emails.get(account).map(String::as_str)
+    }
+
+    /// The name of the person behind `account`, when a source showed it.
+    pub fn full_name(&self, account: &str) -> Option<&str> {
+        self.full_names.get(account).map(String::as_str)
+    }
+
+    pub fn organization_name(&self, organization: &str) -> Option<&str> {
+        self.organizations.get(organization).map(String::as_str)
+    }
+
+    /// How to show an organization: its name, else `org` and the start of its id.
+    pub fn organization_label(&self, organization: &str) -> String {
+        match self.organization_name(organization) {
+            Some(name) => name.to_string(),
+            None => format!("org {}", short(organization)),
+        }
     }
 
     /// How to show `account`: its name, else its e-mail address, else the start of its id.
@@ -229,6 +299,7 @@ mod tests {
                 ("aaaa-1".to_string(), "me@work.test".to_string()),
                 ("bbbb-2".to_string(), "Me@Home.test".to_string()),
             ]),
+            ..Book::default()
         }
     }
 
@@ -263,5 +334,43 @@ mod tests {
         assert_eq!(seen.email.as_deref(), Some("me@work.test"));
         assert_eq!(seen.organization, None);
         assert_eq!(from_env(|_| None), None);
+    }
+
+    #[test]
+    fn a_sighting_adds_what_it_says_and_keeps_the_rest() {
+        let mut book = book();
+        book.learn(Seen {
+            account: "bbbb-2".to_string(),
+            organization: Some("org-1".to_string()),
+            organization_name: Some("Home".to_string()),
+            full_name: Some("Sam Example".to_string()),
+            memberships: vec![
+                Organization {
+                    id: "org-2".to_string(),
+                    name: Some("Work Org".to_string()),
+                },
+                Organization {
+                    id: "org-3".to_string(),
+                    name: None,
+                },
+            ],
+            ..Seen::default()
+        });
+        assert_eq!(book.email("bbbb-2"), Some("Me@Home.test"));
+        assert_eq!(book.full_name("bbbb-2"), Some("Sam Example"));
+        assert_eq!(book.organization_label("org-1"), "Home");
+        assert_eq!(book.organization_label("org-2"), "Work Org");
+        assert_eq!(book.organization_name("org-3"), None);
+        assert_eq!(book.organization_label("3ab1ac9b-9a6b"), "org 3ab1ac9b");
+    }
+
+    #[test]
+    fn a_book_from_before_the_names_still_loads_and_writes_no_empty_parts() {
+        let old = r#"{"names": {"aaaa-1": "Work"}, "emails": {"aaaa-1": "me@work.test"}}"#;
+        let book: Book = serde_json::from_str(old).unwrap();
+        assert_eq!(book.name("aaaa-1"), Some("Work"));
+        assert!(book.full_names.is_empty() && book.organizations.is_empty());
+        let written = serde_json::to_value(&book).unwrap();
+        assert_eq!(written, serde_json::from_str::<Value>(old).unwrap());
     }
 }

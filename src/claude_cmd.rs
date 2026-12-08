@@ -1287,7 +1287,7 @@ fn describe(book: &Book, labels: &[String]) -> String {
                 .count()
                 > 1;
             if repeated && let Some((_, organization)) = label.split_once('/') {
-                text.push_str(&format!(" (org {})", identity::short(organization)));
+                text.push_str(&format!(" ({})", book.organization_label(organization)));
             }
             text
         })

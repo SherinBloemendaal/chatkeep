@@ -390,7 +390,9 @@ chatkeep claude accounts cp OLD      # list the chats of OLD under the account s
 
 ### Naming accounts
 
-The desktop app knows an account only by its id. chatkeep shows a readable label instead wherever it can: the name you gave the account, or else its e-mail address. It learns an address where Claude Code writes one down on this machine (the last login in `.claude.json`, and the session chatkeep runs in when you start it from Claude Code) and keeps it after that login is gone. The app itself keeps no address on disk, so an account chatkeep never saw signed in shows the start of its id until you name it:
+The desktop app lists an account only by its id. chatkeep shows a readable label instead wherever it can: the name you gave the account, or else its e-mail address. It finds an address in two places on this machine: where Claude Code writes one down (the last login in `.claude.json`, and the session chatkeep runs in when you start it from Claude Code), and in the data the desktop app keeps for the account it has open. From the app it also learns your own name and the names of your organizations, so an organization shows by its name instead of the start of its id.
+
+The app keeps this only for the account that is open, so chatkeep remembers what it saw. It reads these few facts and nothing else from the app's data, and never changes it. An account that was not open in the app since you started using chatkeep shows the start of its id until you open it once in the app, or name it:
 
 ```bash
 chatkeep claude accounts name             # pick an account from a list, then type its name

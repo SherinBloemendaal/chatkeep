@@ -12,30 +12,49 @@ public enum NameList {
     }
 }
 
-/// The label of an account where one account has several organizations: `Work (organization
-/// 1)`, `Work (organization 2)`. A name belongs to the account, so only this tells its
-/// organizations apart. They are numbered in the order of their organization ids, among every
-/// account the app knows, so each screen shows the same label. An account with one organization
-/// keeps its label as it is.
+/// The label of an account where one account has several organizations: `Work (Acme)`, `Work
+/// (Home)`. A name belongs to the account, so only the organization tells them apart. It goes by
+/// its name when the tool knows it; otherwise the organizations are numbered, `Work
+/// (organization 1)`, in the order of their organization ids, among every account the app knows,
+/// so each screen shows the same label. An account with one organization keeps its label as it
+/// is.
 public struct AccountLabels: Sendable {
     /// The organizations of each account that has more than one, sorted.
     private let organizations: [String: [String]]
+    /// The names of organizations, by organization id.
+    private let organizationNames: [String: String]
 
     /// `members` are `account/organization` values; repeats count once.
-    public init(members: [String]) {
+    public init(members: [String], organizationNames: [String: String] = [:]) {
         var found: [String: Set<String>] = [:]
         for member in members {
             guard let (account, organization) = Self.split(member) else { continue }
             found[account, default: []].insert(organization)
         }
         organizations = found.filter { $0.value.count > 1 }.mapValues { $0.sorted() }
+        self.organizationNames = organizationNames
     }
 
     public func label(_ base: String, member: String) -> String {
         guard let (account, organization) = Self.split(member),
-              let index = organizations[account]?.firstIndex(of: organization)
+              let all = organizations[account],
+              let index = all.firstIndex(of: organization)
         else { return base }
-        return "\(Self.withoutOrganizationID(base)) (organization \(index + 1))"
+        // Two organizations of one account with the same name are numbered: the name would not
+        // tell them apart.
+        if let name = organizationNames[organization], all.count(where: { organizationNames[$0] == name }) == 1 {
+            return "\(Self.withoutOrganization(base, named: name)) (\(name))"
+        }
+        let known = organizationNames[organization].map { Self.withoutOrganization(base, named: $0) }
+        return "\(known ?? Self.withoutOrganizationID(base)) (organization \(index + 1))"
+    }
+
+    /// The tool adds the name of the organization itself where it knows it, as in `Work (Acme)`.
+    /// That part goes, so the app does not show it twice.
+    static func withoutOrganization(_ label: String, named name: String) -> String {
+        let suffix = " (\(name))"
+        guard label.hasSuffix(suffix), label.count > suffix.count else { return withoutOrganizationID(label) }
+        return String(label.dropLast(suffix.count))
     }
 
     /// The tool tells the organizations of one account apart by the start of their id, as in
@@ -61,6 +80,7 @@ public struct AccountLabels: Sendable {
 @MainActor
 public final class KnownMembers {
     private var sources: [() -> [String]] = []
+    private var nameSources: [() -> [String: String]] = []
 
     public init() {}
 
@@ -68,17 +88,43 @@ public final class KnownMembers {
         sources.append(source)
     }
 
+    /// A list that knows names of organizations, by organization id.
+    public func registerOrganizationNames(_ source: @escaping () -> [String: String]) {
+        nameSources.append(source)
+    }
+
     /// The labels of the members known now. A table asks for them once per account per row, so
-    /// they are only worked out again when the members changed.
+    /// they are only worked out again when the members or the names changed.
     public var labels: AccountLabels {
         let members = sources.flatMap { $0() }
-        if let last, last.members == members { return last.labels }
-        let labels = AccountLabels(members: members)
-        last = (members, labels)
+        let names = nameSources.reduce(into: [String: String]()) { names, source in
+            names.merge(source()) { known, _ in known }
+        }
+        if let last, last.members == members, last.names == names { return last.labels }
+        let labels = AccountLabels(members: members, organizationNames: names)
+        last = (members, names, labels)
         return labels
     }
 
-    private var last: (members: [String], labels: AccountLabels)?
+    private var last: (members: [String], names: [String: String], labels: AccountLabels)?
+}
+
+/// What is known about who an account is, for the tooltip of its label.
+public enum AccountIdentity {
+    /// The person's name and the e-mail address. A name the user gave the account says who it
+    /// is already, so the person's name is left out then.
+    public static func tooltip(name: String?, fullName: String?, email: String?) -> String {
+        let named = name?.trimmingCharacters(in: .whitespaces).isEmpty == false
+        let parts = [named ? nil : fullName, email].compactMap(\.self)
+        return parts.isEmpty ? "Unknown e-mail address" : parts.joined(separator: ", ")
+    }
+
+    /// Organization names by id, from rows that each name one organization.
+    public static func organizationNames(_ rows: [(organization: String?, name: String?)]) -> [String: String] {
+        rows.reduce(into: [:]) { names, row in
+            if let organization = row.organization, let name = row.name { names[organization] = name }
+        }
+    }
 }
 
 /// One run at a time, such as a save that Return and a click could both start.

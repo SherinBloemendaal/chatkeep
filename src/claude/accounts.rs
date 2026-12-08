@@ -224,7 +224,10 @@ pub fn picker_rows(book: &Book, listings: &[&Listing], total: usize) -> Vec<Stri
         .map(|(listing, label)| {
             let mut lead = format!("{label:<width$}  ");
             if several_orgs(&listing.account) {
-                lead.push_str(&format!("org {}  ", identity::short(&listing.organization)));
+                lead.push_str(&format!(
+                    "{}  ",
+                    book.organization_label(&listing.organization)
+                ));
             }
             lead.push_str(&format!(
                 "{:>9}",

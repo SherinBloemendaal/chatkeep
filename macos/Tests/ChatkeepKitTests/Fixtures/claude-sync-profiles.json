@@ -15,7 +15,9 @@
                 "label": "31aa22bb",
                 "name": null,
                 "email": null,
+                "full_name": null,
                 "organization": "d60c0c0c-0000-4000-8000-0000000000d6",
+                "organization_name": null,
                 "member": "31aa22bb-0000-4000-8000-000000000031/d60c0c0c-0000-4000-8000-0000000000d6",
                 "signed_in": false
               }

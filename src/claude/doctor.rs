@@ -34,6 +34,9 @@ pub struct Checkup {
     pub session: Option<Seen>,
     /// The last login in `.claude.json`.
     pub login: Option<Seen>,
+    /// The accounts the desktop app's own storage describes: the one it has open, and any it
+    /// has not cleared away yet.
+    pub app_storage: Vec<Seen>,
     /// The `claude` command on `PATH`.
     pub cli: Option<PathBuf>,
     /// Cache entries `accounts prune` would remove.
@@ -60,6 +63,7 @@ pub fn checkup(rt: &Runtime, cli: Option<PathBuf>) -> Result<Checkup> {
         desktop,
         session: rt.session_account.clone(),
         login: identity::last_login(&rt.layout)?,
+        app_storage: identity::app::open_account(&rt.layout, !rt.dry_run),
         cli,
         stale,
     })
@@ -87,7 +91,9 @@ fn who(book: &Book, account: &str, email: Option<&str>) -> String {
     }
 }
 
-fn organization(id: Option<&str>, name: Option<&str>) -> String {
+/// An organization with its id next to its name, as the doctor tells sources apart by id.
+fn organization(book: &Book, id: Option<&str>, name: Option<&str>) -> String {
+    let name = name.or_else(|| id.and_then(|id| book.organization_name(id)));
     match (name, id) {
         (Some(name), Some(id)) => format!("{name} ({})", identity::short(id)),
         (None, Some(id)) => identity::short(id).to_string(),
@@ -104,10 +110,10 @@ pub fn render(theme: Theme, checkup: &Checkup, book: &Book) -> String {
         "desktop app",
         match (&checkup.desktop, checkup.desktop_app) {
             (Some(account), _) => {
-                let orgs: Vec<&str> = checkup
+                let orgs: Vec<String> = checkup
                     .desktop_organizations
                     .iter()
-                    .map(|org| identity::short(org))
+                    .map(|org| organization(book, Some(org), None))
                     .collect();
                 let mut text = who(book, account, book.email(account));
                 if !orgs.is_empty() {
@@ -121,7 +127,7 @@ pub fn render(theme: Theme, checkup: &Checkup, book: &Book) -> String {
     ));
     if let Some(session) = &checkup.session {
         let mut text = who(book, &session.account, session.email.as_deref());
-        let org = organization(session.organization.as_deref(), None);
+        let org = organization(book, session.organization.as_deref(), None);
         if !org.is_empty() {
             text.push_str(&format!(", org {org}"));
         }
@@ -133,6 +139,7 @@ pub fn render(theme: Theme, checkup: &Checkup, book: &Book) -> String {
             Some(login) => {
                 let mut text = who(book, &login.account, login.email.as_deref());
                 let org = organization(
+                    book,
                     login.organization.as_deref(),
                     login.organization_name.as_deref(),
                 );
@@ -144,6 +151,32 @@ pub fn render(theme: Theme, checkup: &Checkup, book: &Book) -> String {
             None => none("none in .claude.json"),
         },
     ));
+    if checkup.desktop_app {
+        rows.push((
+            "app storage",
+            if checkup.app_storage.is_empty() {
+                none("no account in the desktop app's storage")
+            } else {
+                let accounts: Vec<String> = checkup
+                    .app_storage
+                    .iter()
+                    .map(|seen| {
+                        let mut text = who(book, &seen.account, seen.email.as_deref());
+                        let orgs: Vec<String> = seen
+                            .memberships
+                            .iter()
+                            .map(|org| organization(book, Some(&org.id), org.name.as_deref()))
+                            .collect();
+                        if !orgs.is_empty() {
+                            text.push_str(&format!(", org {}", orgs.join(", ")));
+                        }
+                        text
+                    })
+                    .collect();
+                theme.cell(accounts.join("\n"), None, &[])
+            },
+        ));
+    }
     rows.push((
         "claude command",
         match &checkup.cli {
@@ -271,7 +304,7 @@ pub struct Keep {
 /// chatkeep sees none of them, because then it cannot tell what is stale.
 fn keep(rt: &Runtime, listings: &[Listing]) -> Result<Option<Keep>> {
     let mut keep = Keep::default();
-    let seen: Vec<Seen> = identity::sightings(rt)?;
+    let seen: Vec<Seen> = identity::logins(rt)?;
     for seen in &seen {
         keep.accounts.insert(seen.account.clone());
         keep.organizations.extend(seen.organization.clone());
@@ -431,9 +464,11 @@ impl PrunePlan {
             .map(|entry| {
                 let owner = match (&entry.account, &entry.organization) {
                     (Some(account), _) => format!("account {}", book.label(account)),
-                    (None, Some(organization)) => {
-                        format!("organization {}", identity::short(organization))
-                    }
+                    (None, Some(organization)) => format!(
+                        "organization {}",
+                        book.organization_name(organization)
+                            .unwrap_or_else(|| identity::short(organization))
+                    ),
                     (None, None) => String::new(),
                 };
                 vec![entry.cache.to_string(), owner]

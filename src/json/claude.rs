@@ -232,6 +232,7 @@ fn person(book: &Book, account: &str) -> Value {
         "label": book.label(account),
         "name": book.name(account),
         "email": book.email(account),
+        "full_name": book.full_name(account),
     })
 }
 
@@ -262,6 +263,10 @@ fn account_list(rt: &claude::Runtime) -> Result<Value> {
             let mut value = person(&book, &listing.account);
             if let Some(object) = value.as_object_mut() {
                 object.insert("organization".to_string(), json!(listing.organization));
+                object.insert(
+                    "organization_name".to_string(),
+                    json!(book.organization_name(&listing.organization)),
+                );
                 object.insert("member".to_string(), json!(listing.label()));
                 object.insert("chats".to_string(), json!(listing.sessions.len()));
                 object.insert("on_disk".to_string(), json!(accounts::on_disk(listing, &known)));
@@ -277,12 +282,34 @@ fn seen(book: &Book, found: Option<&Seen>) -> Value {
     let Some(found) = found else {
         return Value::Null;
     };
+    let organization_name = found.organization_name.as_deref().or_else(|| {
+        found
+            .organization
+            .as_deref()
+            .and_then(|id| book.organization_name(id))
+    });
     json!({
         "account": found.account,
         "label": book.label(&found.account),
         "email": found.email,
+        "full_name": book.full_name(&found.account),
         "organization": found.organization,
-        "organization_name": found.organization_name,
+        "organization_name": organization_name,
+    })
+}
+
+/// An account as the desktop app's storage describes it.
+fn stored(book: &Book, found: &Seen) -> Value {
+    json!({
+        "account": found.account,
+        "label": book.label(&found.account),
+        "email": found.email,
+        "full_name": found.full_name,
+        "organizations": found
+            .memberships
+            .iter()
+            .map(|organization| json!({"id": organization.id, "name": organization.name}))
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -296,6 +323,16 @@ fn checkup(rt: &claude::Runtime) -> Result<Value> {
                 "organizations".to_string(),
                 json!(found.desktop_organizations),
             );
+            object.insert(
+                "organization_names".to_string(),
+                json!(
+                    found
+                        .desktop_organizations
+                        .iter()
+                        .map(|id| book.organization_name(id))
+                        .collect::<Vec<_>>()
+                ),
+            );
         }
         value
     });
@@ -304,6 +341,11 @@ fn checkup(rt: &claude::Runtime) -> Result<Value> {
         "desktop": desktop,
         "session": seen(&book, found.session.as_ref()),
         "login": seen(&book, found.login.as_ref()),
+        "app_storage": found
+            .app_storage
+            .iter()
+            .map(|account| stored(&book, account))
+            .collect::<Vec<_>>(),
         "claude_command": found.cli.as_deref().map(shape::path),
         "stale_caches": found.stale,
         "findings": doctor::conclusions(&found, &book)
@@ -375,6 +417,10 @@ fn profiles(rt: &claude::Runtime) -> Result<Value> {
                     let mut value = person(&book, account);
                     if let Some(object) = value.as_object_mut() {
                         object.insert("organization".to_string(), json!(organization));
+                        object.insert(
+                            "organization_name".to_string(),
+                            json!(organization.and_then(|id| book.organization_name(id))),
+                        );
                         object.insert("member".to_string(), json!(member));
                         object.insert(
                             "signed_in".to_string(),

@@ -874,18 +874,20 @@ then: it fails, as it cannot tell which lists the app holds.
 
 `accounts` has one row per organization of each desktop app account:
 
-| Field          | Type           | Meaning                                                                             |
-| -------------- | -------------- | ----------------------------------------------------------------------------------- |
-| `account`      | string         | Account id.                                                                         |
-| `label`        | string         | How chatkeep shows it: its name, else its e-mail address, else the start of its id. |
-| `name`         | string or null | The name given with `claude accounts name`.                                         |
-| `email`        | string or null | Its e-mail address, when a login showed it.                                         |
-| `organization` | string         | Organization id.                                                                    |
-| `member`       | string         | `account/organization`, the value sync profiles store and accept.                   |
-| `chats`        | int            | Chats the app lists for it.                                                         |
-| `on_disk`      | int            | Of those, chats whose transcript is on this machine.                                |
-| `signed_in`    | bool           | The app is signed in with this account.                                             |
-| `dir`          | string         | The folder the app keeps the list in.                                               |
+| Field               | Type           | Meaning                                                                             |
+| ------------------- | -------------- | ----------------------------------------------------------------------------------- |
+| `account`           | string         | Account id.                                                                         |
+| `label`             | string         | How chatkeep shows it: its name, else its e-mail address, else the start of its id. |
+| `name`              | string or null | The name given with `claude accounts name`.                                         |
+| `email`             | string or null | Its e-mail address, when a login or the desktop app's storage showed it.            |
+| `full_name`         | string or null | The name of the person, when the desktop app's storage showed it.                   |
+| `organization`      | string         | Organization id.                                                                    |
+| `organization_name` | string or null | The name of the organization, when a login or the desktop app's storage showed it.  |
+| `member`            | string         | `account/organization`, the value sync profiles store and accept.                   |
+| `chats`             | int            | Chats the app lists for it.                                                         |
+| `on_disk`           | int            | Of those, chats whose transcript is on this machine.                                |
+| `signed_in`         | bool           | The app is signed in with this account.                                             |
+| `dir`               | string         | The folder the app keeps the list in.                                               |
 
 ```json
 {
@@ -908,7 +910,9 @@ then: it fails, as it cannot tell which lists the app holds.
             "label": "31aa22bb",
             "name": null,
             "email": null,
+            "full_name": null,
             "organization": "d60c0c0c-0000-4000-8000-0000000000d6",
+            "organization_name": null,
             "member": "31aa22bb-0000-4000-8000-000000000031/d60c0c0c-0000-4000-8000-0000000000d6",
             "chats": 79,
             "on_disk": 79,
@@ -928,15 +932,16 @@ then: it fails, as it cannot tell which lists the app holds.
 
 One result, `tool: "claude"`. `data`:
 
-| Field            | Type           | Meaning                                                                                                                        |
-| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------ | ------ | ------------------------------------------------- |
-| `desktop_app`    | bool           | The desktop app keeps data on this machine.                                                                                    |
-| `desktop`        | object or null | The account it is signed in with: `{"account", "label", "name", "email", "organizations"}`.                                    |
-| `session`        | object or null | The account of the Claude Code session chatkeep runs in: `{"account", "label", "email", "organization", "organization_name"}`. |
-| `login`          | object or null | The last login in `.claude.json`, same fields.                                                                                 |
-| `claude_command` | string or null | The `claude` command on `PATH`.                                                                                                |
-| `stale_caches`   | int            | Entries `claude accounts prune` would remove.                                                                                  |
-| `findings`       | array          | `{"level": "ok"                                                                                                                | "warn" | "info" | "hint", "text"}`, what the text output concludes. |
+| Field            | Type           | Meaning                                                                                                                                                                                                                                            |
+| ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | ------------------------------------------------- |
+| `desktop_app`    | bool           | The desktop app keeps data on this machine.                                                                                                                                                                                                        |
+| `desktop`        | object or null | The account it is signed in with: `{"account", "label", "name", "email", "full_name", "organizations", "organization_names"}`. `organization_names` has one name or null per id in `organizations`.                                                |
+| `session`        | object or null | The account of the Claude Code session chatkeep runs in: `{"account", "label", "email", "full_name", "organization", "organization_name"}`.                                                                                                        |
+| `login`          | object or null | The last login in `.claude.json`, same fields.                                                                                                                                                                                                     |
+| `app_storage`    | array          | The accounts the desktop app's own storage describes, the open one and any it has not cleared away yet: `{"account", "label", "email", "full_name", "organizations"}`, with `organizations` a list of `{"id", "name"}` the account is a member of. |
+| `claude_command` | string or null | The `claude` command on `PATH`.                                                                                                                                                                                                                    |
+| `stale_caches`   | int            | Entries `claude accounts prune` would remove.                                                                                                                                                                                                      |
+| `findings`       | array          | `{"level": "ok"                                                                                                                                                                                                                                    | "warn" | "info" | "hint", "text"}`, what the text output concludes. |
 
 ```json
 {
@@ -953,12 +958,15 @@ One result, `tool: "claude"`. `data`:
           "label": "me@example.com",
           "name": null,
           "email": "me@example.com",
-          "organizations": ["3a0a0a0a-0000-4000-8000-00000000003a"]
+          "full_name": "Sam Example",
+          "organizations": ["3a0a0a0a-0000-4000-8000-00000000003a"],
+          "organization_names": ["Example Organization"]
         },
         "session": {
           "account": "44cc44dd-0000-4000-8000-000000000044",
           "label": "me@example.com",
           "email": "me@example.com",
+          "full_name": null,
           "organization": "c40b0b0b-0000-4000-8000-0000000000c4",
           "organization_name": null
         },
@@ -966,9 +974,24 @@ One result, `tool: "claude"`. `data`:
           "account": "44cc44dd-0000-4000-8000-000000000044",
           "label": "me@example.com",
           "email": "me@example.com",
+          "full_name": null,
           "organization": "c40b0b0b-0000-4000-8000-0000000000c4",
           "organization_name": "Example Organization"
         },
+        "app_storage": [
+          {
+            "account": "44cc44dd-0000-4000-8000-000000000044",
+            "label": "me@example.com",
+            "email": "me@example.com",
+            "full_name": "Sam Example",
+            "organizations": [
+              {
+                "id": "3a0a0a0a-0000-4000-8000-00000000003a",
+                "name": "Example Organization"
+              }
+            ]
+          }
+        ],
         "claude_command": "/Users/me/.local/bin/claude",
         "stale_caches": 7,
         "findings": [
@@ -994,8 +1017,9 @@ One result, `tool: "claude"`. `data`:
 One result, `tool: "claude"`. `data`:
 
 - `profiles`: `[{"name", "accounts": [...]}]`, sorted by name. Each account has `account`,
-  `label`, `name`, `email` (as in `claude accounts ls`), `organization` (string or null),
-  `member` (the stored `account/organization`), and `signed_in`.
+  `label`, `name`, `email`, `full_name` (as in `claude accounts ls`), `organization` (string or
+  null), `organization_name` (string or null), `member` (the stored `account/organization`), and
+  `signed_in`.
 - `auto`: the [background sync status](#claude-sync-auto-status).
 
 ```json
@@ -1016,7 +1040,9 @@ One result, `tool: "claude"`. `data`:
                 "label": "31aa22bb",
                 "name": null,
                 "email": null,
+                "full_name": null,
                 "organization": "d60c0c0c-0000-4000-8000-0000000000d6",
+                "organization_name": null,
                 "member": "31aa22bb-0000-4000-8000-000000000031/d60c0c0c-0000-4000-8000-0000000000d6",
                 "signed_in": false
               }
@@ -1754,18 +1780,20 @@ Text read from the app's files has its control characters removed before it is p
 
 #### Connector account
 
-| Field          | Type           | Meaning                                                                                      |
-| -------------- | -------------- | -------------------------------------------------------------------------------------------- |
-| `account`      | string         | Account id.                                                                                  |
-| `organization` | string         | Organization id.                                                                             |
-| `member`       | string         | `account/organization`.                                                                      |
-| `label`        | string         | How chatkeep shows it; with `(org ...)` when the account has several organizations.          |
-| `name`         | string or null | The name given with `claude accounts name`.                                                  |
-| `email`        | string or null | Its e-mail address, when a login showed it.                                                  |
-| `signed_in`    | bool           | The app is signed in with this account.                                                      |
-| `known`        | bool           | Its newest record that lists connectors is at most 30 days old, so `missing_in` can name it. |
-| `seen_at`      | time or null   | The last activity of that newest record. `null`: no record lists connectors.                 |
-| `records`      | int or null    | How many records its list was put together from. `null` in `claude plugins ls`.              |
+| Field               | Type           | Meaning                                                                                                                                                                               |
+| ------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `account`           | string         | Account id.                                                                                                                                                                           |
+| `organization`      | string         | Organization id.                                                                                                                                                                      |
+| `organization_name` | string or null | The name of the organization, when a login or the desktop app's storage showed it.                                                                                                    |
+| `member`            | string         | `account/organization`.                                                                                                                                                               |
+| `label`             | string         | How chatkeep shows it. When the account has several organizations, with the name of the organization in brackets, or `(org ...)` with the start of its id when the name is not known. |
+| `name`              | string or null | The name given with `claude accounts name`.                                                                                                                                           |
+| `email`             | string or null | Its e-mail address, when a login or the desktop app's storage showed it.                                                                                                              |
+| `full_name`         | string or null | The name of the person, when the desktop app's storage showed it.                                                                                                                     |
+| `signed_in`         | bool           | The app is signed in with this account.                                                                                                                                               |
+| `known`             | bool           | Its newest record that lists connectors is at most 30 days old, so `missing_in` can name it.                                                                                          |
+| `seen_at`           | time or null   | The last activity of that newest record. `null`: no record lists connectors.                                                                                                          |
+| `records`           | int or null    | How many records its list was put together from. `null` in `claude plugins ls`.                                                                                                       |
 
 A connector row. Entries with exactly the same address are one row, whatever each account calls
 it; entries that differ anywhere, also in a part that is not shown, are different rows.
@@ -1810,10 +1838,12 @@ only made local when the user types it.
           {
             "account": "310c27f1-df40-42ae-b1c7-e12574811802",
             "organization": "d68212da-94ca-4311-9743-1c72b0f9362b",
+            "organization_name": null,
             "member": "310c27f1-df40-42ae-b1c7-e12574811802/d68212da-94ca-4311-9743-1c72b0f9362b",
             "label": "Work",
             "name": "Work",
             "email": null,
+            "full_name": null,
             "signed_in": true,
             "known": true,
             "seen_at": "2026-12-02T17:00:00Z",
@@ -1822,10 +1852,12 @@ only made local when the user types it.
           {
             "account": "9efbfc68-3574-4c71-94bc-b94c905d05d0",
             "organization": "3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+            "organization_name": null,
             "member": "9efbfc68-3574-4c71-94bc-b94c905d05d0/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
             "label": "Home",
             "name": "Home",
             "email": null,
+            "full_name": null,
             "signed_in": false,
             "known": true,
             "seen_at": "2026-12-01T17:00:00Z",
@@ -1834,10 +1866,12 @@ only made local when the user types it.
           {
             "account": "c051b75b-a5b7-4612-b2d0-f33553cc774f",
             "organization": "3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+            "organization_name": null,
             "member": "c051b75b-a5b7-4612-b2d0-f33553cc774f/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
             "label": "c051b75b",
             "name": null,
             "email": null,
+            "full_name": null,
             "signed_in": false,
             "known": false,
             "seen_at": null,
@@ -2093,10 +2127,12 @@ A plugin row:
           {
             "account": "310c27f1-df40-42ae-b1c7-e12574811802",
             "organization": "d68212da-94ca-4311-9743-1c72b0f9362b",
+            "organization_name": null,
             "member": "310c27f1-df40-42ae-b1c7-e12574811802/d68212da-94ca-4311-9743-1c72b0f9362b",
             "label": "Work",
             "name": "Work",
             "email": null,
+            "full_name": null,
             "signed_in": true,
             "known": true,
             "seen_at": "2026-12-01T10:13:28Z",
@@ -2105,10 +2141,12 @@ A plugin row:
           {
             "account": "9efbfc68-3574-4c71-94bc-b94c905d05d0",
             "organization": "3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+            "organization_name": null,
             "member": "9efbfc68-3574-4c71-94bc-b94c905d05d0/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
             "label": "Home",
             "name": "Home",
             "email": null,
+            "full_name": null,
             "signed_in": false,
             "known": true,
             "seen_at": "2026-12-02T17:42:29Z",
@@ -2117,10 +2155,12 @@ A plugin row:
           {
             "account": "c051b75b-a5b7-4612-b2d0-f33553cc774f",
             "organization": "3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
+            "organization_name": null,
             "member": "c051b75b-a5b7-4612-b2d0-f33553cc774f/3ab1ac9b-9a6b-4b53-9ca1-4205d57ee19d",
             "label": "c051b75b",
             "name": null,
             "email": null,
+            "full_name": null,
             "signed_in": false,
             "known": false,
             "seen_at": null,

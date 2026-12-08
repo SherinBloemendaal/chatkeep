@@ -165,6 +165,16 @@ final class AppModel {
         known.register { (connectors.connectorList.value?.accounts ?? []).map(\.member) }
         known.register { (connectors.pluginList.value?.accounts ?? []).map(\.member) }
         known.register { connectors.todo.accounts.map(\.member) }
+        known.registerOrganizationNames {
+            AccountIdentity.organizationNames(accounts.accounts.map { ($0.organization, $0.organizationName) })
+        }
+        known.registerOrganizationNames {
+            AccountIdentity.organizationNames(accounts.profileList.flatMap(\.accounts).map { ($0.organization, $0.organizationName) })
+        }
+        known.registerOrganizationNames {
+            let rows = (connectors.connectorList.value?.accounts ?? []) + (connectors.pluginList.value?.accounts ?? [])
+            return AccountIdentity.organizationNames(rows.map { ($0.organization, $0.organizationName) })
+        }
         accounts.knownMembers = known
         activity = ActivityModel(runner: runner)
         maintenance = MaintenanceModel(runner: runner)

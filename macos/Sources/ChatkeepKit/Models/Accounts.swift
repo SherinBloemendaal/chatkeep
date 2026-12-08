@@ -35,8 +35,12 @@ public struct Account: Codable, Sendable, Hashable, Identifiable {
     /// The name given with `claude accounts name`.
     public var name: String?
     public var email: String?
+    /// The name of the person, when the tool knows it; `nil` from an older tool too.
+    public var fullName: String? = nil
     /// The organization id.
     public var organization: String
+    /// The name of the organization, when the tool knows it; `nil` from an older tool too.
+    public var organizationName: String? = nil
     /// `account/organization`: the value sync profiles store and accept.
     public var member: String
     /// Chats the app lists for it.
@@ -58,7 +62,11 @@ public struct AccountsDoctor: Codable, Sendable, Hashable, ResultPayload {
         public var label: String
         public var name: String?
         public var email: String?
+        public var fullName: String? = nil
         public var organizations: [String]
+        /// The name of each of `organizations`, where the tool knows it; missing from an older
+        /// tool.
+        public var organizationNames: [String?]? = nil
     }
 
     /// An account seen in a Claude Code session or a login.
@@ -66,8 +74,24 @@ public struct AccountsDoctor: Codable, Sendable, Hashable, ResultPayload {
         public var account: String
         public var label: String
         public var email: String?
+        public var fullName: String? = nil
         public var organization: String?
         public var organizationName: String?
+    }
+
+    /// An account as the Claude app's own data describes it.
+    public struct Stored: Codable, Sendable, Hashable {
+        public struct Organization: Codable, Sendable, Hashable {
+            public var id: String
+            public var name: String?
+        }
+
+        public var account: String
+        public var label: String
+        public var email: String?
+        public var fullName: String?
+        /// The organizations the account is a member of.
+        public var organizations: [Organization]
     }
 
     public struct Finding: Codable, Sendable, Hashable {
@@ -103,6 +127,8 @@ public struct AccountsDoctor: Codable, Sendable, Hashable, ResultPayload {
     public var session: Seen?
     /// The last login in `.claude.json`.
     public var login: Seen?
+    /// The accounts the Claude app's own data describes; missing from an older tool.
+    public var appStorage: [Stored]? = nil
     /// The `claude` command on PATH.
     public var claudeCommand: String?
     /// Entries `claude accounts prune` would remove.
@@ -130,7 +156,9 @@ public struct SyncProfiles: Codable, Sendable, Hashable, ResultPayload {
         public var label: String
         public var name: String?
         public var email: String?
+        public var fullName: String? = nil
         public var organization: String?
+        public var organizationName: String? = nil
         /// The stored `account/organization`.
         public var member: String
         public var signedIn: Bool

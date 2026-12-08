@@ -167,6 +167,42 @@ struct DecodingTests {
         #expect(doctor.session?.organizationName == nil)
         #expect(doctor.staleCaches == 7)
         #expect(doctor.findings.map(\.level) == [.ok, .hint])
+        #expect(doctor.desktop?.fullName == "Sam Example")
+        #expect(doctor.desktop?.organizationNames == ["Example Organization"])
+        let stored = try #require(doctor.appStorage?.first)
+        #expect(stored.email == "me@example.com")
+        #expect(stored.fullName == "Sam Example")
+        #expect(stored.organizations.map(\.name) == ["Example Organization"])
+    }
+
+    @Test("The names the tool learned of a person and an organization are read")
+    func namesOfAccounts() throws {
+        let row = """
+        {"account": "a", "label": "me@work.test", "name": null, "email": "me@work.test", "full_name": "Sam Example",
+         "organization": "o", "organization_name": "Acme", "member": "a/o", "chats": 1, "on_disk": 1,
+         "signed_in": true, "dir": "/tmp/a"}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let account = try decoder.decode(Account.self, from: Data(row.utf8))
+        #expect(account.fullName == "Sam Example")
+        #expect(account.organizationName == "Acme")
+
+        // A tool from before the names: the fields are missing, not null.
+        let older = """
+        {"account": "a", "label": "a", "name": null, "email": null, "organization": "o", "member": "a/o",
+         "chats": 1, "on_disk": 1, "signed_in": true, "dir": "/tmp/a"}
+        """
+        let before = try decoder.decode(Account.self, from: Data(older.utf8))
+        #expect(before.fullName == nil)
+        #expect(before.organizationName == nil)
+        let doctor = """
+        {"desktop_app": true, "desktop": {"account": "a", "label": "a", "name": null, "email": null, "organizations": ["o"]},
+         "session": null, "login": null, "claude_command": null, "stale_caches": 0, "findings": []}
+        """
+        let checkup = try decoder.decode(AccountsDoctor.self, from: Data(doctor.utf8))
+        #expect(checkup.appStorage == nil)
+        #expect(checkup.desktop?.organizationNames == nil)
     }
 
     @Test func syncProfilesLogAndAutoStatus() throws {

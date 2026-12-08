@@ -12,12 +12,15 @@
           "label": "me@example.com",
           "name": null,
           "email": "me@example.com",
-          "organizations": ["3a0a0a0a-0000-4000-8000-00000000003a"]
+          "full_name": "Sam Example",
+          "organizations": ["3a0a0a0a-0000-4000-8000-00000000003a"],
+          "organization_names": ["Example Organization"]
         },
         "session": {
           "account": "44cc44dd-0000-4000-8000-000000000044",
           "label": "me@example.com",
           "email": "me@example.com",
+          "full_name": null,
           "organization": "c40b0b0b-0000-4000-8000-0000000000c4",
           "organization_name": null
         },
@@ -25,9 +28,24 @@
           "account": "44cc44dd-0000-4000-8000-000000000044",
           "label": "me@example.com",
           "email": "me@example.com",
+          "full_name": null,
           "organization": "c40b0b0b-0000-4000-8000-0000000000c4",
           "organization_name": "Example Organization"
         },
+        "app_storage": [
+          {
+            "account": "44cc44dd-0000-4000-8000-000000000044",
+            "label": "me@example.com",
+            "email": "me@example.com",
+            "full_name": "Sam Example",
+            "organizations": [
+              {
+                "id": "3a0a0a0a-0000-4000-8000-00000000003a",
+                "name": "Example Organization"
+              }
+            ]
+          }
+        ],
         "claude_command": "/Users/me/.local/bin/claude",
         "stale_caches": 7,
         "findings": [

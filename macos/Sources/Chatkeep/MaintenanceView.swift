@@ -236,6 +236,9 @@ struct MaintenanceView: View {
                 if let login = doctor.login {
                     DetailRow(label: "Last login", value: [login.label, login.organizationName].compactMap(\.self).joined(separator: ", "))
                 }
+                if let stored = doctor.appStorage, !stored.isEmpty {
+                    DetailRow(label: "Claude app data", value: stored.map(\.label).joined(separator: ", "))
+                }
                 DetailRow(label: "claude command", value: doctor.claudeCommand.map(Format.path) ?? "Not found")
                 HStack {
                     Text(doctor.staleCaches == 0

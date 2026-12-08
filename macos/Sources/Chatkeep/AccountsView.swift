@@ -308,6 +308,14 @@ struct AccountsView: View {
 
     // MARK: - Accounts
 
+    /// The tooltip of an account's label: the person's name when the account has no name of its
+    /// own, then its chats and its id.
+    private static func accountHelp(_ account: Account) -> String {
+        let named = account.name?.trimmingCharacters(in: .whitespaces).isEmpty == false
+        let person = named ? nil : account.fullName.map { "\($0). " }
+        return "\(person ?? "")\(Format.count(account.chats)) chats, \(Format.count(account.onDisk)) of them on this Mac. Account ID: \(account.member)"
+    }
+
     private var accountsTable: some View {
         Table(model.accounts, selection: $model.selection) {
             TableColumn("Account") { account in
@@ -317,7 +325,7 @@ struct AccountsView: View {
                         .accessibilityHidden(true)
                     Text(model.label(for: account.member))
                 }
-                .help("\(Format.count(account.chats)) chats, \(Format.count(account.onDisk)) of them on this Mac. Account ID: \(account.member)")
+                .help(Self.accountHelp(account))
             }
             .width(min: 140, ideal: 200)
             TableColumn("E-mail") { account in
@@ -526,7 +534,7 @@ struct MemberChip: View {
         .padding(.trailing, 7)
         .frame(height: 26)
         .background(Theme.surface(depth: depth + 1), in: Capsule())
-        .help(member.email ?? "Unknown e-mail address")
+        .help(AccountIdentity.tooltip(name: member.name, fullName: member.fullName, email: member.email))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(member.email.map { "\(label), \($0)" } ?? label)
     }

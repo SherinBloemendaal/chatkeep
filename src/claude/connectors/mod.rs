@@ -74,7 +74,10 @@ impl People {
             .count()
             > 1;
         if several {
-            format!("{label} (org {})", identity::short(&member.organization))
+            format!(
+                "{label} ({})",
+                self.book.organization_label(&member.organization)
+            )
         } else {
             label
         }

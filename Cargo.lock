@@ -217,6 +217,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "snap",
  "sysinfo",
  "tar",
  "tempfile",
