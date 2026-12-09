@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use super::accounts::{self, ACCOUNT_BOUND, Listing};
@@ -702,7 +703,8 @@ pub fn selected(config: &Config, name: Option<&str>) -> Result<Vec<(String, Prof
 #[derive(Debug, Clone)]
 struct Entry {
     file: PathBuf,
-    json: Value,
+    /// Shared with the memory of [`read_list`], so an unchanged entry costs no copy.
+    json: Arc<Value>,
     modified: SystemTime,
 }
 
@@ -710,7 +712,7 @@ impl Entry {
     /// What two entries of the same chat have to agree on: everything except the entry's own
     /// name and what belongs to its account.
     fn shared(&self) -> Value {
-        let mut json = self.json.clone();
+        let mut json = (*self.json).clone();
         if let Some(object) = json.as_object_mut() {
             object.shift_remove("sessionId");
             for key in ACCOUNT_BOUND {
@@ -718,6 +720,25 @@ impl Entry {
             }
         }
         json
+    }
+
+    /// Whether this entry and `other` agree on what they have to share, as [`Entry::shared`]
+    /// compares them, without copying either.
+    fn agrees(&self, other: &Entry) -> bool {
+        let skip = |key: &str| key == "sessionId" || ACCOUNT_BOUND.contains(&key);
+        match (self.json.as_object(), other.json.as_object()) {
+            (Some(mine), Some(theirs)) => {
+                let kept = |object: &serde_json::Map<String, Value>| {
+                    object.keys().filter(|key| !skip(key)).count()
+                };
+                kept(mine) == kept(theirs)
+                    && mine
+                        .iter()
+                        .filter(|(key, _)| !skip(key))
+                        .all(|(key, value)| theirs.get(key) == Some(value))
+            }
+            _ => self.json == other.json,
+        }
     }
 
     fn title(&self) -> String {
@@ -742,10 +763,118 @@ fn chat_key(file: &Path, json: &Value) -> String {
         })
 }
 
-/// The entries of one account, by chat. When an account lists a chat twice, the entry that
-/// changed last stands for it.
-fn read_entries(dir: &Path) -> Result<BTreeMap<String, Entry>> {
-    let mut found: BTreeMap<String, Entry> = BTreeMap::new();
+/// The lists of several accounts, read together so that a chat is known by the Claude Code
+/// session it runs in now.
+///
+/// When the app starts a chat on a new Claude Code session (it does when a chat is resumed
+/// and the old session cannot go on), the entry gets a new `cliSessionId` and keeps the old
+/// one in `priorCliSessionIds`. Another account may still list that chat under its old id,
+/// and taken by id alone the chat would look deleted in the account that moved on and new in
+/// every other. Every entry here is filed under the newest session of its chat instead.
+struct Lists {
+    /// Per list, its entries by chat. When a list holds a chat twice, the entry on the
+    /// newest session stands for it, else the one changed last.
+    entries: Vec<BTreeMap<String, Entry>>,
+    /// Per list, the entries left over from an older session of a chat that the same list
+    /// also holds on a newer one, with that chat. They only duplicate it.
+    superseded: Vec<Vec<(String, Entry)>>,
+}
+
+fn read_lists<'a>(dirs: impl IntoIterator<Item = &'a Path>) -> Result<Lists> {
+    let lists: Vec<Vec<(String, Entry)>> =
+        dirs.into_iter().map(read_list).collect::<Result<_>>()?;
+    let next = successors(lists.iter().flatten().map(|(key, entry)| (key, entry)));
+    let mut entries = Vec::with_capacity(lists.len());
+    let mut superseded = Vec::with_capacity(lists.len());
+    for list in lists {
+        let mut found: BTreeMap<String, (bool, Entry)> = BTreeMap::new();
+        let mut left: Vec<(String, Entry)> = Vec::new();
+        for (key, entry) in list {
+            let chat = newest_session(&next, &key);
+            let own = chat == key;
+            let better = |existing: &(bool, Entry)| {
+                (own, entry.modified) > (existing.0, existing.1.modified)
+            };
+            let loser = match found.get(&chat) {
+                Some(existing) if !better(existing) => Some((own, entry)),
+                _ => found.insert(chat.clone(), (own, entry)),
+            };
+            // An entry on the chat's own newest session is a plain second copy: left alone,
+            // as before. One on an older session only duplicates the chat.
+            if let Some((false, entry)) = loser {
+                left.push((chat, entry));
+            }
+        }
+        entries.push(
+            found
+                .into_iter()
+                .map(|(chat, (_, entry))| (chat, entry))
+                .collect(),
+        );
+        superseded.push(left);
+    }
+    Ok(Lists {
+        entries,
+        superseded,
+    })
+}
+
+/// Per Claude Code session that a chat moved on from, the session it moved to, as the entries
+/// say in `priorCliSessionIds`. When more entries name the same old session (a chat that moved
+/// on twice names its first session in both its later entries), the smallest id is taken:
+/// [`newest_session`] follows it on to the end.
+fn successors<'a>(
+    entries: impl Iterator<Item = (&'a String, &'a Entry)>,
+) -> HashMap<String, String> {
+    let mut next: HashMap<String, String> = HashMap::new();
+    for (key, entry) in entries {
+        let Some(prior) = entry
+            .json
+            .get("priorCliSessionIds")
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for old in prior.iter().filter_map(Value::as_str) {
+            if old == key {
+                continue;
+            }
+            next.entry(old.to_string())
+                .and_modify(|to| {
+                    if key < to {
+                        to.clone_from(key);
+                    }
+                })
+                .or_insert_with(|| key.clone());
+        }
+    }
+    next
+}
+
+/// The newest session of the chat that ran on session `id`, following `next`. A loop, which
+/// the app should never write, ends at the id seen last before it.
+fn newest_session(next: &HashMap<String, String>, id: &str) -> String {
+    let mut at = id.to_string();
+    let mut seen = HashSet::new();
+    while let Some(to) = next.get(&at) {
+        if !seen.insert(at.clone()) || seen.contains(to) {
+            break;
+        }
+        at.clone_from(to);
+    }
+    at
+}
+
+/// Every entry of one account's list, with the chat it belongs to by its own session.
+fn read_list(dir: &Path) -> Result<Vec<(String, Entry)>> {
+    let mut found: Vec<(String, Entry)> = Vec::new();
+    // A poisoned lock only means an earlier look panicked: start over from an empty memory.
+    let mut seen = SEEN_ENTRIES.lock().unwrap_or_else(|poisoned| {
+        let mut seen = poisoned.into_inner();
+        seen.clear();
+        seen
+    });
+    let mut kept: HashSet<PathBuf> = HashSet::new();
     for item in fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))? {
         let file = item?.path();
         let is_entry = file
@@ -755,34 +884,118 @@ fn read_entries(dir: &Path) -> Result<BTreeMap<String, Entry>> {
         if !is_entry {
             continue;
         }
-        let Ok(raw) = fs::read_to_string(&file) else {
-            continue;
-        };
         // The app may be writing this entry right now; the next sync picks it up.
-        let Ok(json) = serde_json::from_str::<Value>(&raw) else {
+        let Some(known) = look_entry(&file, &mut seen) else {
             continue;
         };
-        if !json.is_object() {
-            continue;
-        }
-        let modified = fs::metadata(&file)
-            .and_then(|meta| meta.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
+        kept.insert(file.clone());
+        let modified = known
+            .stamp
+            .map_or(SystemTime::UNIX_EPOCH, |(_, modified)| modified);
+        let json = Arc::clone(&known.json);
         let key = chat_key(&file, &json);
-        let entry = Entry {
-            file,
-            json,
-            modified,
-        };
-        match found.get(&key) {
-            Some(existing) if existing.modified >= entry.modified => {}
-            _ => {
-                found.insert(key, entry);
-            }
-        }
+        found.push((
+            key,
+            Entry {
+                file,
+                json,
+                modified,
+            },
+        ));
     }
+    // Entries that are gone from this list are forgotten; other lists keep theirs.
+    seen.retain(|file, _| file.parent() != Some(dir) || kept.contains(file));
     Ok(found)
 }
+
+/// One list entry as the last look found it. The watcher reads every list each round, the
+/// app keeps thousands of entries, and it rewrites one each time its chat is focused: an
+/// entry is parsed again only when its size or modification time changed.
+#[derive(Clone)]
+struct SeenEntry {
+    stamp: Option<(u64, SystemTime)>,
+    json: Arc<Value>,
+    /// What the entry says apart from [`RESTLESS`], as the watcher compares it.
+    digest: u64,
+}
+
+/// Fields of a list entry that the app rewrites while a chat is only being looked at. They
+/// still go to the other accounts, but with the next real change: on their own they do not
+/// make the watcher run a round.
+const RESTLESS: [&str; 1] = ["lastFocusedAt"];
+
+/// One list entry, from memory when its size and modification time are what they were at
+/// the last look, else read and parsed anew. `None` for an entry that cannot be read or is
+/// not a JSON object, such as one the app is writing right now.
+fn look_entry(file: &Path, seen: &mut HashMap<PathBuf, SeenEntry>) -> Option<SeenEntry> {
+    let stamp = fs::metadata(file)
+        .ok()
+        .and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
+    if let Some(known) = seen
+        .get(file)
+        .filter(|known| stamp.is_some() && known.stamp == stamp)
+    {
+        return Some(known.clone());
+    }
+    let raw = fs::read_to_string(file).ok()?;
+    let json = serde_json::from_str::<Value>(&raw).ok()?;
+    let object = json.as_object()?;
+    let mut hasher = std::hash::DefaultHasher::new();
+    for (key, value) in object {
+        if RESTLESS.contains(&key.as_str()) {
+            continue;
+        }
+        std::hash::Hash::hash(key, &mut hasher);
+        std::hash::Hash::hash(&value.to_string(), &mut hasher);
+    }
+    let fresh = SeenEntry {
+        stamp,
+        digest: std::hash::Hasher::finish(&hasher),
+        json: Arc::new(json),
+    };
+    seen.insert(file.to_path_buf(), fresh.clone());
+    Some(fresh)
+}
+
+/// How the watcher sees the files of one chat list: an entry by what it says apart from
+/// [`RESTLESS`], any other file, or an entry that cannot be read yet, by size and
+/// modification time.
+fn list_stamps(dir: &Path) -> Vec<String> {
+    let Ok(items) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut seen = SEEN_ENTRIES.lock().unwrap_or_else(|poisoned| {
+        let mut seen = poisoned.into_inner();
+        seen.clear();
+        seen
+    });
+    let mut files: Vec<String> = items
+        .flatten()
+        .filter_map(|item| {
+            let name = item.file_name().to_string_lossy().to_string();
+            let file = item.path();
+            if name.starts_with("local_")
+                && name.ends_with(".json")
+                && let Some(known) = look_entry(&file, &mut seen)
+            {
+                return Some(format!("{name}:{:x}", known.digest));
+            }
+            let meta = item.metadata().ok()?;
+            let stamp = meta
+                .modified()
+                .ok()?
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .ok()?
+                .as_millis();
+            Some(format!("{name}:{}:{stamp}", meta.len()))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+static SEEN_ENTRIES: LazyLock<Mutex<HashMap<PathBuf, SeenEntry>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -1789,7 +2002,7 @@ const KEPT_MARGIN: i64 = 2;
 /// The entry `winner` becomes in another account: the same chat, under that account's own
 /// entry name, keeping what belongs to that account.
 fn merged(winner: &Entry, target: Option<&Entry>, name: &str) -> Result<String> {
-    let mut json = winner.json.clone();
+    let mut json = (*winner.json).clone();
     let object = json
         .as_object_mut()
         .context("list entry is not an object")?;
@@ -1837,14 +2050,11 @@ pub fn plan(rt: &Runtime, name: &str, profile: &Profile) -> Result<Plan> {
     }
     let app = AppState::read(rt)?;
 
-    let entries: Vec<BTreeMap<String, Entry>> = listings
-        .iter()
-        .map(|(_, dir)| read_entries(dir))
-        .collect::<Result<_>>()?;
-    let on_disk: HashSet<String> = store::discover(rt)?
-        .into_iter()
-        .flat_map(|project| project.sessions.into_iter().map(|session| session.id))
-        .collect();
+    let Lists {
+        entries,
+        superseded,
+    } = read_lists(listings.iter().map(|(_, dir)| dir.as_path()))?;
+    let on_disk = store::session_ids(rt)?;
     let chats: BTreeSet<&String> = entries.iter().flat_map(|found| found.keys()).collect();
     let mut found: Vec<Item> = chats
         .iter()
@@ -1852,6 +2062,30 @@ pub fn plan(rt: &Runtime, name: &str, profile: &Profile) -> Result<Plan> {
         .collect();
     let empty = BTreeSet::new();
     let mut steps = Vec::new();
+    // An entry left over from an older session of a chat that its list also holds on a newer
+    // one only duplicates that chat, so it goes without a question. The chat stays listed.
+    for ((account, _), left) in listings.iter().zip(&superseded) {
+        for (chat, entry) in left {
+            steps.push(
+                Step {
+                    kind: Kind::Chat,
+                    task: None,
+                    seen: None,
+                    environment: None,
+                    action: Action::Remove,
+                    chat: chat.clone(),
+                    title: entry.title(),
+                    account: account.clone(),
+                    dest: entry.file.clone(),
+                    content: None,
+                    waits: false,
+                    cause: None,
+                    changed: Vec::new(),
+                }
+                .held_by(&app),
+            );
+        }
+    }
     let mut removals = Vec::new();
     let mut deleted = BTreeMap::new();
     let mut without_transcript = 0usize;
@@ -1910,10 +2144,9 @@ pub fn plan(rt: &Runtime, name: &str, profile: &Profile) -> Result<Plan> {
         let Some(winner) = newest_entry(holders.iter().map(|index| &entries[*index][chat])) else {
             continue;
         };
-        let shared = winner.shared();
         for (index, (account, dir)) in listings.iter().enumerate() {
             match entries[index].get(chat) {
-                Some(entry) if entry.shared() == shared => {}
+                Some(entry) if entry.agrees(winner) => {}
                 Some(entry) => {
                     let own = entry
                         .json
@@ -1941,7 +2174,7 @@ pub fn plan(rt: &Runtime, name: &str, profile: &Profile) -> Result<Plan> {
                             content: Some((merged(winner, Some(entry), &own)?, winner.modified)),
                             waits: false,
                             cause: None,
-                            changed: differing(&entry.shared(), &shared),
+                            changed: differing(&entry.shared(), &winner.shared()),
                         }
                         .held_by(&app),
                     );
@@ -3340,11 +3573,12 @@ fn leaves(path: &str, value: &Value, out: &mut BTreeMap<String, Value>) {
 /// Record what every account of the profile lists now. A chat an account deleted stays on
 /// record for it while another account still lists that chat, so it is not added back.
 fn remember(rt: &Runtime, plan: &Plan) -> Result<Option<String>> {
-    let mut now: Vec<BTreeSet<String>> = plan
-        .listings
-        .iter()
-        .map(|(_, dir)| Ok(read_entries(dir)?.into_keys().collect()))
-        .collect::<Result<_>>()?;
+    let mut now: Vec<BTreeSet<String>> =
+        read_lists(plan.listings.iter().map(|(_, dir)| dir.as_path()))?
+            .entries
+            .into_iter()
+            .map(|found| found.into_keys().collect())
+            .collect();
     // Scheduled tasks are on record as `task:ID`. An account whose task list cannot be read
     // keeps its task records exactly as they were: whether it lists a task or deleted it is
     // not known this time.
@@ -3547,28 +3781,7 @@ fn fingerprint_and_app(rt: &Runtime) -> Result<(String, Option<AppMark>)> {
             let Some(listing) = all.iter().find(|listing| &listing.label() == label) else {
                 continue;
             };
-            let mut files: Vec<String> = fs::read_dir(&listing.dir)
-                .map(|items| {
-                    items
-                        .flatten()
-                        .filter_map(|item| {
-                            let meta = item.metadata().ok()?;
-                            let stamp = meta
-                                .modified()
-                                .ok()?
-                                .duration_since(SystemTime::UNIX_EPOCH)
-                                .ok()?
-                                .as_millis();
-                            Some(format!(
-                                "{}:{}:{stamp}",
-                                item.file_name().to_string_lossy(),
-                                meta.len()
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            files.sort();
+            let files = list_stamps(&listing.dir);
             parts.push(format!("{label}={}", files.join(",")));
         }
     }
@@ -4238,5 +4451,80 @@ mod tests {
         // The processes the app does not keep are ended some seconds after the later moment.
         assert!(!left.settled(13_600 + TEARDOWN_SECONDS - 1));
         assert!(left.settled(13_600 + TEARDOWN_SECONDS));
+    }
+
+    fn entry(json: Value) -> Entry {
+        Entry {
+            file: PathBuf::from("local_x.json"),
+            json: Arc::new(json),
+            modified: SystemTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn agreeing_entries_are_the_ones_whose_shared_part_is_equal() {
+        let base = serde_json::json!({
+            "sessionId": "local_a", "cliSessionId": "c", "title": "t",
+            "bridgeSessionIds": ["x"], "lastFocusedAt": 1
+        });
+        let cases = [
+            serde_json::json!({
+                "sessionId": "local_b", "cliSessionId": "c", "title": "t",
+                "bridgeSessionIds": ["y"], "lastFocusedAt": 1
+            }),
+            serde_json::json!({"cliSessionId": "c", "title": "t", "lastFocusedAt": 1}),
+            serde_json::json!({
+                "lastFocusedAt": 1, "title": "t", "cliSessionId": "c",
+                "remoteMcpServersConfig": {}
+            }),
+            serde_json::json!({"cliSessionId": "c", "title": "t", "lastFocusedAt": 2}),
+            serde_json::json!({"cliSessionId": "c", "title": "t"}),
+            serde_json::json!({"cliSessionId": "c", "title": "t", "lastFocusedAt": 1, "x": 0}),
+            serde_json::json!([1]),
+        ];
+        let a = entry(base);
+        for other in cases {
+            let b = entry(other);
+            assert_eq!(a.agrees(&b), a.shared() == b.shared(), "{}", b.json);
+            assert_eq!(b.agrees(&a), b.shared() == a.shared(), "{}", b.json);
+        }
+    }
+
+    #[test]
+    fn read_lists_reads_an_entry_again_only_when_it_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("local_1.json");
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let put = |title: &str, at: SystemTime| {
+            fs::write(
+                &file,
+                format!(r#"{{"cliSessionId":"c","title":"{title}"}}"#),
+            )
+            .unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        let title = || {
+            read_lists([dir.path()]).unwrap().entries[0]
+                .get("c")
+                .map(Entry::title)
+        };
+
+        put("a", at);
+        assert_eq!(title().as_deref(), Some("a"));
+        // Same size and time: the memory answers.
+        put("b", at);
+        assert_eq!(title().as_deref(), Some("a"));
+        // A new modification time: read again.
+        put("b", at + std::time::Duration::from_secs(1));
+        assert_eq!(title().as_deref(), Some("b"));
+        // Gone from the list: gone from the result and from the memory.
+        fs::remove_file(&file).unwrap();
+        assert_eq!(title(), None);
+        assert!(!SEEN_ENTRIES.lock().unwrap().contains_key(&file));
     }
 }

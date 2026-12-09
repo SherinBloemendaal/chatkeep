@@ -355,6 +355,49 @@ fn the_watcher_syncs_when_a_list_changes_and_only_then() {
 }
 
 #[test]
+fn the_watcher_lets_a_focus_change_wait_for_the_next_real_change() {
+    let home = Home::new();
+    let (_, a_two, b_two, _) = two_accounts(&home);
+    let mut last = String::new();
+    sync::watch_round(&home.rt, None, &mut last)
+        .unwrap()
+        .unwrap();
+    assert!(
+        sync::watch_round(&home.rt, None, &mut last)
+            .unwrap()
+            .is_none()
+    );
+
+    // The app only marks the chat as focused: no round.
+    let focused = |file: &Path, at: u64| {
+        let mut json: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        json["lastFocusedAt"] = json!(at * 1000);
+        fs::write(file, json.to_string()).unwrap();
+        touch(file, at);
+    };
+    focused(&a_two, 900);
+    assert!(
+        sync::watch_round(&home.rt, None, &mut last)
+            .unwrap()
+            .is_none()
+    );
+    let read = |file: &Path| -> Value {
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    assert_eq!(read(&b_two).get("lastFocusedAt"), None);
+
+    // A real change: it goes, and the focus time goes with it.
+    retitle(&a_two, "Renamed", 950);
+    let after = sync::watch_round(&home.rt, None, &mut last)
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.applied.len(), 1, "{:?}", after.applied);
+    let b = read(&b_two);
+    assert_eq!(b["title"], json!("Renamed"));
+    assert_eq!(b["lastFocusedAt"], json!(900_000));
+}
+
+#[test]
 fn the_command_line_sets_up_and_runs_a_sync() {
     let home = Home::new();
     two_accounts(&home);
@@ -5284,4 +5327,96 @@ mod organizations {
         );
         assert!(text.contains("nothing waits for a decision"), "{text}");
     }
+}
+
+const MOVED_ON: &str = "dddddddd-4444-4444-8444-444444444444";
+
+/// Move chat one in `file` on to Claude Code session MOVED_ON, the way the app does when a
+/// resumed chat starts a new session: the old one goes to `priorCliSessionIds`.
+fn move_on(home: &Home, file: &Path, at: u64) {
+    home.session(&home.root.join("app"), MOVED_ON);
+    let mut json: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    json["cliSessionId"] = json!(MOVED_ON);
+    json["priorCliSessionIds"] = json!([SESSION]);
+    json["isArchived"] = json!(true);
+    fs::write(file, json.to_string()).unwrap();
+    touch(file, at);
+}
+
+#[test]
+fn a_chat_that_moved_on_to_a_new_session_is_the_same_chat_not_a_deleted_one() {
+    let home = Home::new();
+    let (a_one, ..) = two_accounts(&home);
+    run(&home, false);
+    let b_one = home
+        .rt
+        .layout
+        .desktop_sessions_dir()
+        .unwrap()
+        .join(B)
+        .join("org-b")
+        .join("local_one.json");
+    assert!(b_one.exists());
+    move_on(&home, &a_one, 200);
+
+    let report = run(&home, false);
+    assert!(pending(&home).is_empty(), "{:?}", pending(&home));
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|line| line.contains("deleted in one account")),
+        "{:?}",
+        report.warnings
+    );
+    // B's own entry follows: the new session and the archive, and no second copy.
+    let entries = home.desktop_entries(B, "org-b");
+    let ones: Vec<&Value> = entries
+        .iter()
+        .filter(|entry| entry["title"] == json!("Chat one"))
+        .collect();
+    assert_eq!(ones.len(), 1, "{entries:?}");
+    assert_eq!(ones[0]["cliSessionId"], json!(MOVED_ON));
+    assert_eq!(ones[0]["isArchived"], json!(true));
+    assert!(b_one.exists());
+    assert!(run(&home, false).applied.is_empty());
+}
+
+#[test]
+fn an_entry_left_on_the_old_session_next_to_the_new_one_goes_without_a_question() {
+    let home = Home::new();
+    let (a_one, ..) = two_accounts(&home);
+    run(&home, false);
+    move_on(&home, &a_one, 200);
+    // What an older chatkeep did: B got the new session as a second entry, and kept the old
+    // one, not archived, under the old id.
+    let copy = home.desktop_entry(B, "org-b", "copy", MOVED_ON, &home.root.join("app"));
+    let mut json: Value = serde_json::from_str(&fs::read_to_string(&a_one).unwrap()).unwrap();
+    json["sessionId"] = json!("local_copy");
+    fs::write(&copy, json.to_string()).unwrap();
+    touch(&copy, 200);
+
+    let report = run(&home, false);
+    assert!(pending(&home).is_empty(), "{:?}", pending(&home));
+    let entries = home.desktop_entries(B, "org-b");
+    let ones: Vec<&Value> = entries
+        .iter()
+        .filter(|entry| entry["title"] == json!("Chat one"))
+        .collect();
+    assert_eq!(ones.len(), 1, "{entries:?} {:?}", report.applied);
+    assert_eq!(ones[0]["cliSessionId"], json!(MOVED_ON));
+    assert_eq!(ones[0]["isArchived"], json!(true));
+    // A still lists it once, untouched, and the old transcript stays.
+    assert_eq!(
+        titles(&home, A, "org-a")
+            .iter()
+            .filter(|(_, title)| title == "Chat one")
+            .count(),
+        1
+    );
+    assert!(
+        home.session_ids(&home.root.join("app"))
+            .contains(&SESSION.to_string())
+    );
+    assert!(run(&home, false).applied.is_empty());
 }
