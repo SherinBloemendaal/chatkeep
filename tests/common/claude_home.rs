@@ -340,6 +340,29 @@ impl Home {
         self.rt.processes = Arc::new(Processes(vec![process(pid, DESKTOP_APP)]));
     }
 
+    /// The desktop app runs as process `pid` since `started`, signed in with `account`, and
+    /// notes its start the way newer apps do: in a file of its own, not in its settings.
+    pub fn app_started_with_mark(&mut self, pid: u32, account: &str, started: i64) {
+        self.signed_in(account);
+        self.app_mark(
+            &json!({
+                "pid": pid,
+                "bootEpochMs": 1,
+                "appVersion": "18.57950.1",
+                "launchedEpochMs": started * 1000 + 642,
+            })
+            .to_string(),
+        );
+        self.rt.processes = Arc::new(Processes(vec![process(pid, DESKTOP_APP)]));
+    }
+
+    /// Write the file in which newer apps note their start: `text` as it is.
+    pub fn app_mark(&self, text: &str) {
+        let dir = self.rt.layout.desktop_dir.clone().unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("mark-updaterRunningInstance"), text).unwrap();
+    }
+
     /// Write the app's log file `name` (`main.log`, `main1.log`): one line per entry, with
     /// the time it was written in seconds since 1970, the way the app writes it.
     pub fn app_log(&self, name: &str, lines: &[(i64, String)]) {

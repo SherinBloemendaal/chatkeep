@@ -378,37 +378,65 @@ impl Settings {
 type ReadSettings = (PathBuf, u64, Option<SystemTime>, Settings);
 static SETTINGS: LazyLock<Mutex<Option<ReadSettings>>> = LazyLock::new(|| Mutex::new(None));
 
-/// What the app's `config.json` says. Nothing when it cannot be read: the app may be writing
-/// it.
+/// The file in which the app notes its start. Newer apps keep the note here, as one line of
+/// JSON, and look for it in `config.json` only while this file is not there. An empty file,
+/// or one the app cannot read, means no note at all, also for the app itself.
+const RUNNING_MARK: &str = "mark-updaterRunningInstance";
+
+/// What the app's settings say: the account from `config.json`, and the note about the start
+/// of the app that runs from [`RUNNING_MARK`], or from `config.json` when that file is not
+/// there. Nothing when `config.json` cannot be read: the app may be writing it.
 pub(super) fn settings(layout: &Layout) -> Settings {
-    let Some(file) = layout
-        .desktop_dir
-        .as_ref()
-        .map(|dir| dir.join("config.json"))
-    else {
+    let Some(dir) = layout.desktop_dir.as_ref() else {
         return Settings::default();
     };
-    let Ok(meta) = fs::metadata(&file) else {
+    let Some(mut settings) = config(&dir.join("config.json")) else {
         return Settings::default();
     };
+    if let Some(instance) = mark(&dir.join(RUNNING_MARK)) {
+        settings.instance = instance;
+    }
+    settings
+}
+
+/// The note in the mark file `file`. None when the file is not there: then `config.json`
+/// holds the note, if any. Some(None) when the file says nothing usable.
+fn mark(file: &Path) -> Option<Option<(u32, i64)>> {
+    let raw = match fs::read(file) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(None),
+    };
+    let line = raw.split(|byte| *byte == b'\n').next().unwrap_or_default();
+    Some(
+        serde_json::from_slice::<Value>(line)
+            .ok()
+            .and_then(|json| instance(&json)),
+    )
+}
+
+/// A note about the start of the app: its process and when it started, in seconds.
+fn instance(note: &Value) -> Option<(u32, i64)> {
+    let pid = u32::try_from(note.get("pid")?.as_u64()?).ok()?;
+    Some((pid, note.get("launchedEpochMs")?.as_i64()? / 1000))
+}
+
+/// What `config.json` says. None when it cannot be read.
+fn config(file: &Path) -> Option<Settings> {
+    let file = file.to_path_buf();
+    let meta = fs::metadata(&file).ok()?;
     let stamp = (meta.len(), meta.modified().ok());
     if let Ok(known) = SETTINGS.lock()
         && let Some((path, len, modified, settings)) = known.as_ref()
         && *path == file
         && (*len, *modified) == stamp
     {
-        return settings.clone();
+        return Some(settings.clone());
     }
-    let Some(json) = fs::read_to_string(&file)
+    let json = fs::read_to_string(&file)
         .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-    else {
-        return Settings::default();
-    };
-    let instance = json.get("updaterRunningInstance").and_then(|instance| {
-        let pid = u32::try_from(instance.get("pid")?.as_u64()?).ok()?;
-        Some((pid, instance.get("launchedEpochMs")?.as_i64()? / 1000))
-    });
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())?;
+    let instance = json.get("updaterRunningInstance").and_then(instance);
     let settings = Settings {
         signed_in: json
             .get("lastKnownAccountUuid")
@@ -419,7 +447,7 @@ pub(super) fn settings(layout: &Layout) -> Settings {
     if let Ok(mut known) = SETTINGS.lock() {
         *known = Some((file, stamp.0, stamp.1, settings.clone()));
     }
-    settings
+    Some(settings)
 }
 
 /// The lines of `events` written since the app started at `since`. None when one of them was

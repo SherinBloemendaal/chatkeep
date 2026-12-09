@@ -4403,6 +4403,38 @@ mod organizations {
     }
 
     #[test]
+    fn an_app_that_notes_its_start_in_a_file_of_its_own_is_known() {
+        let mut home = Home::new();
+        let lists = orgs(&home);
+        home.app_open_with(C, "org-c");
+        // Newer apps keep the note out of their settings.
+        home.app_started_with_mark(7, C, APP_START);
+        lists.rename_elsewhere("Renamed in A", 500);
+
+        let report = sync_orgs(&home, false);
+        assert_eq!(Orgs::title(&lists.other), "Renamed in A");
+        assert_eq!(Orgs::title(&lists.open), "Chat one");
+        assert!(
+            says(
+                &report,
+                "1 change waits for the organization the desktop app is open with"
+            ),
+            "{:?}",
+            report.warnings
+        );
+    }
+
+    #[test]
+    fn an_empty_mark_file_is_no_note_even_with_one_in_the_settings() {
+        let mut home = Home::new();
+        let lists = orgs(&home);
+        // The settings still hold a note, but the app goes by its own file, which is empty.
+        home.app_open_with(C, "org-c");
+        home.app_mark("");
+        the_whole_account_waits(&home, &lists);
+    }
+
+    #[test]
     fn a_removal_reaches_the_other_organization_and_waits_for_the_open_one() {
         let mut home = Home::new();
         let lists = orgs(&home);
