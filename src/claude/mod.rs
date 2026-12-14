@@ -161,13 +161,10 @@ pub struct Runtime {
     pub fresh: bool,
     /// The account of the Claude Code session chatkeep runs in, when it runs in one.
     pub session_account: Option<identity::Seen>,
-    /// Where the gateway keeps its sign-ins, and how it reaches the browser and stdin.
-    pub gateway: gateway::Hooks,
 }
 
 impl Runtime {
     pub fn system(chatkeep_home: PathBuf) -> Result<Self> {
-        let gateway = gateway::Hooks::system(&chatkeep_home);
         Ok(Self {
             layout: Layout::system(chatkeep_home)?,
             dry_run: false,
@@ -182,7 +179,6 @@ impl Runtime {
             .is_some(),
             fresh: false,
             session_account: identity::from_env(|key| std::env::var(key).ok()),
-            gateway,
         })
     }
 

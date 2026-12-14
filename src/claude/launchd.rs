@@ -1,6 +1,6 @@
 //! Per-user launch agents on macOS: what keeps a chatkeep command running in the background,
-//! started at login and again whenever it stops. The background sync and the gateway's address
-//! each have one.
+//! started at login and again whenever it stops. The background sync has one, and older
+//! versions had one for the gateway's address.
 
 use anyhow::Result;
 use std::path::{Path, PathBuf};

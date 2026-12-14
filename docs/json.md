@@ -105,14 +105,15 @@ whose result describes every entry also when the run stopped early.
 
 ### Error kinds
 
-| Kind                  | Meaning                                                                                                                                                                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `usage`               | clap could not parse the arguments: an unknown command or flag, a bad value. `command` is `null`. Also for a `queue add` whose stored command does not parse.                                                                               |
-| `missing_argument`    | The command needs something a terminal would have asked for: an argument, a pick from a list, or `--profile` when several Cursor installations hold the project. The message names it. Also `claude gateway set-key` with nothing on stdin. |
-| `needs_confirmation`  | A write command got neither `-n` nor `-y`.                                                                                                                                                                                                  |
-| `tool_running`        | Cursor is open, or a Claude Code session or the Claude desktop app uses the chats. Nothing was changed by the part that hit it.                                                                                                             |
-| `unsupported_in_json` | The command has no JSON output: `update`, `uninstall`, `github`, `help` (and `-h`), `claude sync watch`, `claude gateway serve`, `__refresh-index`.                                                                                         |
-| `failed`              | Anything else: no project matches, an archive is broken, a refused combination of flags. Read `message`. Some carry a [`reason`](#reasons).                                                                                                 |
+| Kind                  | Meaning                                                                                                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `usage`               | clap could not parse the arguments: an unknown command or flag, a bad value. `command` is `null`. Also for a `queue add` whose stored command does not parse.                          |
+| `missing_argument`    | The command needs something a terminal would have asked for: an argument, a pick from a list, or `--profile` when several Cursor installations hold the project. The message names it. |
+| `needs_confirmation`  | A write command got neither `-n` nor `-y`.                                                                                                                                             |
+| `tool_running`        | Cursor is open, or a Claude Code session or the Claude desktop app uses the chats. Nothing was changed by the part that hit it.                                                        |
+| `unsupported_in_json` | The command has no JSON output: `update`, `uninstall`, `github`, `help` (and `-h`), `claude sync watch`, `__refresh-index`.                                                            |
+| `moved`               | The command is no longer part of chatkeep: every `claude gateway` command. The gateway is a program of its own now, hando; `hint` says where. Nothing is read or changed.              |
+| `failed`              | Anything else: no project matches, an archive is broken, a refused combination of flags. Read `message`. Some carry a [`reason`](#reasons).                                            |
 
 **Queueing a blocked command.** With `tool_running`, `queue_args` is non-null when the command
 can be queued: run `chatkeep --json queue add -- <queue_args...>` and run
@@ -131,34 +132,15 @@ Some refusals of kind `failed` are worth telling apart without reading `message`
 `reason`; every other error has `reason` null. New values may be added, so show an unknown one
 as the plain `failed` it also is.
 
-| Command                                               | `reason`               | When                                                                                                                                                                                                                  |
-| ----------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude sync decide`                                  | `conflict_changed`     | A conflict named with `--expect` is not as it was shown any more, or is no conflict now. Nothing changed.                                                                                                             |
-| `claude sync restore-environments`                    | `app_running`          | The Claude desktop app is running. Quit it and run the command again.                                                                                                                                                 |
-| `claude sync restore-environments`                    | `storage_in_use`       | Another program has the app's page storage open, though the app itself is not running. Quit that program and run the command again.                                                                                   |
-| `claude sync restore-environments`                    | `processes_unknown`    | chatkeep could not check whether the Claude desktop app is running: the running programs could not be read. Nothing changed.                                                                                          |
-| `claude sync restore-environments`                    | `no_environments`      | The desktop app keeps no saved environments on this computer, so there is nothing to put back.                                                                                                                        |
-| `claude sync restore-environments`                    | `no_backup`            | chatkeep has made no backup of the saved environments yet.                                                                                                                                                            |
-| `claude sync restore-environments`                    | `backup_changed`       | The backup `--backup ID` named is not the newest backup any more: a newer one was made, or the named one was removed. Nothing changed.                                                                                |
-| `claude gateway ...`                                  | `unknown_connector`    | No gateway connector has that key or name.                                                                                                                                                                            |
-| `claude gateway add`                                  | `bad_address`          | The address is no web address, not https (http only for this computer), or holds a user name, password or `#` part.                                                                                                   |
-| `claude gateway add`, `rename`                        | `bad_name`             | A name has 1 to 100 characters and no line breaks.                                                                                                                                                                    |
-| `claude gateway add`, `rename`                        | `name_taken`           | Another gateway connector has that name.                                                                                                                                                                              |
-| `claude gateway add`                                  | `duplicate_address`    | The list has that address already.                                                                                                                                                                                    |
-| `claude gateway add`, `sign-in`, `set-key`, `refresh` | `unreachable`          | The server (or its sign-in service) does not answer.                                                                                                                                                                  |
-| `claude gateway add`, `set-key`, `refresh`            | `bad_answer`           | The server answered with an error, or not like an MCP server.                                                                                                                                                         |
-| `claude gateway sign-in`                              | `no_sign_in`           | The server offers no way for chatkeep to sign in by itself: no sign-in metadata, no registration, or no PKCE. Ask the user for a key (`set-key`) instead.                                                             |
-| `claude gateway sign-in`                              | `sign_in_refused`      | The user or the sign-in service refused the sign-in, or the service refused to finish it.                                                                                                                             |
-| `claude gateway sign-in`                              | `sign_in_failed`       | The sign-in service did something chatkeep does not trust or cannot use: it points at another server, its answer came from another service (`iss`), it did not register chatkeep, or the browser could not be opened. |
-| `claude gateway sign-in`                              | `sign_in_timeout`      | The sign-in was not finished within `--wait`.                                                                                                                                                                         |
-| `claude gateway set-key`                              | `key_refused`          | The server refused the key. Nothing was kept.                                                                                                                                                                         |
-| `claude gateway set-key`                              | `bad_key`              | What came on stdin has spaces or line breaks in it, or is longer than 8 KiB.                                                                                                                                          |
-| `claude gateway refresh KEY`                          | `sign_in_needed`       | The connector is not signed in, or its sign-in ran out and could not be renewed.                                                                                                                                      |
-| `claude gateway tools`                                | `unknown_tool`         | The server did not list a tool of that name. `refresh` reads the list again.                                                                                                                                          |
-| `claude gateway uninstall`                            | `config_unreadable`    | The app's `claude_desktop_config.json` is no valid JSON, or not an object, or its `mcpServers` is not one. Nothing changed.                                                                                           |
-| `claude gateway sign-in`, `set-key`, `sign-out`       | `keychain_unavailable` | This system has no Keychain chatkeep uses: every system but macOS. A Keychain that refuses on a Mac is a plain `failed`.                                                                                              |
-| `claude gateway address on`, `port`                   | `port_taken`           | Another program uses that port of this computer. Pick another one with `address port PORT`. Nothing changed.                                                                                                          |
-| `claude gateway address`, `on`, `port`                | `address_unreadable`   | `gateway/address.json` is not an address chatkeep can read. `address new` makes a new one.                                                                                                                            |
+| Command                            | `reason`            | When                                                                                                                                   |
+| ---------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude sync decide`               | `conflict_changed`  | A conflict named with `--expect` is not as it was shown any more, or is no conflict now. Nothing changed.                              |
+| `claude sync restore-environments` | `app_running`       | The Claude desktop app is running. Quit it and run the command again.                                                                  |
+| `claude sync restore-environments` | `storage_in_use`    | Another program has the app's page storage open, though the app itself is not running. Quit that program and run the command again.    |
+| `claude sync restore-environments` | `processes_unknown` | chatkeep could not check whether the Claude desktop app is running: the running programs could not be read. Nothing changed.           |
+| `claude sync restore-environments` | `no_environments`   | The desktop app keeps no saved environments on this computer, so there is nothing to put back.                                         |
+| `claude sync restore-environments` | `no_backup`         | chatkeep has made no backup of the saved environments yet.                                                                             |
+| `claude sync restore-environments` | `backup_changed`    | The backup `--backup ID` named is not the newest backup any more: a newer one was made, or the named one was removed. Nothing changed. |
 
 ```json
 {
@@ -188,14 +170,7 @@ as the plain `failed` it also is.
 `claude sync auto off`, `claude sync auto status`, `claude connectors ls`,
 `claude connectors make-local`, `claude connectors remove-local`, `claude connectors todo`,
 `claude plugins ls`, `claude plugins make-local`, `claude plugins remove-local`,
-`claude plugins todo`, `claude gateway ls`, `claude gateway add`, `claude gateway rename`,
-`claude gateway remove`, `claude gateway on`, `claude gateway off`, `claude gateway tools`,
-`claude gateway sign-in`, `claude gateway set-key`, `claude gateway sign-out`,
-`claude gateway refresh`, `claude gateway uninstall`, `claude gateway log`,
-`claude gateway log clear`,
-`claude gateway address show` (also for `claude gateway address`), `claude gateway address on`,
-`claude gateway address off`, `claude gateway address new`, `claude gateway address port`,
-`claude gateway serve` (only in an `unsupported_in_json` error), and `version`.
+`claude plugins todo`, `claude gateway` (only in a `moved` error), and `version`.
 
 ## Values
 
@@ -2409,409 +2384,6 @@ with that account first.
 }
 ```
 
-### `claude gateway ls`
-
-`chatkeep claude gateway ls --json` (also `claude gateway`)
-
-One result, `tool: "claude"`. It reads only: chatkeep's own list of gateway connectors
-(`gateway/connectors.json` in chatkeep's home) and the Claude app's chat records (for
-`also_in_claude`). It never reads the Keychain and never contacts a server.
-
-The gateway is chatkeep as one local MCP server at one address on this computer (see
-[address](#claude-gateway-address) and [serve](#claude-gateway-serve)). Behind it chatkeep
-connects to the user's remote MCP servers, signs in to each of them itself, and hands their tools
-on to every app that uses the address: Claude Code in a terminal, Cursor and others. Sign-ins
-and keys are kept only in the macOS login Keychain, under the service `chatkeep-gateway`, in one
-or more items per connector (a long sign-in is kept in pieces); no output, file, log or error ever
-holds one. chatkeep makes and reads them through the system's `/usr/bin/security`, so an update of
-chatkeep does not make macOS ask for the Keychain password again. What runs as the user can read
-them the same way. The item of a chatkeep home
-other than `~/.chatkeep` of the user carries that home in its name, so a second home never shares
-a sign-in with the first.
-
-`data`:
-
-| Field        | Type   | Meaning                                                                                      |
-| ------------ | ------ | -------------------------------------------------------------------------------------------- |
-| `store_path` | string | chatkeep's list of gateway connectors. It holds no secret.                                   |
-| `keychain`   | bool   | Whether this system can keep sign-ins: `true` on macOS. Elsewhere only `auth: "none"` works. |
-| `connectors` | array  | One [gateway connector](#gateway-connector) each, in the order they were added.              |
-
-#### Gateway connector
-
-| Field            | Type           | Meaning                                                                                                                                                                                                                                                                                                                            |
-| ---------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`            | string         | Stable id: made from the name when it was added, never changed by `rename`. Pass it as `KEY`.                                                                                                                                                                                                                                      |
-| `name`           | string         | The name the user gave it.                                                                                                                                                                                                                                                                                                         |
-| `url`            | string         | The whole address, as the user typed it (written out again by the parser).                                                                                                                                                                                                                                                         |
-| `url_shown`      | string         | The address with every part that could be a secret left out, as `claude connectors ls` shows addresses.                                                                                                                                                                                                                            |
-| `url_masked`     | bool           | Whether `url_shown` leaves something out.                                                                                                                                                                                                                                                                                          |
-| `prefix`         | string         | What its tool names start with at the address: the name lowercase with `_`, at most 20 characters; `_2` and on when two connectors would share one. A `rename` changes it.                                                                                                                                                         |
-| `auth`           | string         | How it signs in: `oauth` (chatkeep signs in in the browser), `key` (a key the user gave, sent as a bearer token), `none`.                                                                                                                                                                                                          |
-| `state`          | string         | `ready` (signed in, key kept, or nothing needed), `signed_out` (never signed in, or signed out), `sign_in_again` (the sign-in ran out and could not be renewed, or the server refused it).                                                                                                                                         |
-| `enabled`        | bool           | Whether the user has it on.                                                                                                                                                                                                                                                                                                        |
-| `listed`         | bool           | Whether the gateway hands its tools on now: `enabled` and `state` is `ready`.                                                                                                                                                                                                                                                      |
-| `added_at`       | time           | When it was added.                                                                                                                                                                                                                                                                                                                 |
-| `tools_total`    | int            | How many tools the server listed last.                                                                                                                                                                                                                                                                                             |
-| `tools_enabled`  | int            | How many of those are on.                                                                                                                                                                                                                                                                                                          |
-| `tools_read_at`  | time or null   | When the server was last asked for its tools; `null`: never.                                                                                                                                                                                                                                                                       |
-| `tools`          | array          | Per tool: `name` (on the server), `exposed_name` (at the address), `title` and `description` (string or null, as the server gave them), `enabled` (bool).                                                                                                                                                                          |
-| `last_error`     | object or null | `{"at": time, "reason": string or null, "message": string}`: the last thing that went wrong, in one plain sentence, with its [reason](#reasons) word (`unreachable`, `sign_in_needed`, `key_refused`, `keychain_unavailable` or `bad_answer`; `null` when an older chatkeep wrote it). Cleared by a good refresh, sign-in or call. |
-| `sign_in`        | object or null | For a connector chatkeep registered at a sign-in service: `issuer`, `client_id`, `scopes` (array), `resource` (string or null), `token_endpoint`, `renewable` (bool or null: whether the last sign-in renews by itself; `null` before the first sign-in). Public values only.                                                      |
-| `also_in_claude` | array          | The accounts that have the same address as a connector of their own in Claude itself, so an app that has both shows its tools twice: `member` (`ACCOUNT/ORGANIZATION`), `label`, `name` (theirs).                                                                                                                                  |
-
-A tool name at the address is `<prefix>__<tool>`. MCP clients take at most 64 characters from
-`[a-zA-Z0-9_-]`; a tool whose name does not fit, or has other characters, keeps as much of its
-name as fits, other characters as `_`, then `_` and 6 hex characters made from its whole name.
-Two tools that would get one name both get that form.
-
-```json
-{
-  "ok": true,
-  "command": "claude gateway ls",
-  "dry_run": false,
-  "results": [
-    {
-      "tool": "claude",
-      "data": {
-        "store_path": "/Users/me/.chatkeep/gateway/connectors.json",
-        "keychain": true,
-        "connectors": [
-          {
-            "key": "linear",
-            "name": "Linear",
-            "url": "https://mcp.linear.app/mcp",
-            "url_shown": "https://mcp.linear.app/mcp",
-            "url_masked": false,
-            "prefix": "linear",
-            "auth": "oauth",
-            "state": "ready",
-            "enabled": true,
-            "listed": true,
-            "added_at": "2026-12-07T09:12:00Z",
-            "tools_total": 2,
-            "tools_enabled": 1,
-            "tools_read_at": "2026-12-07T09:40:02Z",
-            "tools": [
-              {
-                "name": "list_issues",
-                "exposed_name": "linear__list_issues",
-                "title": null,
-                "description": "List issues",
-                "enabled": true
-              },
-              {
-                "name": "delete_issue",
-                "exposed_name": "linear__delete_issue",
-                "title": null,
-                "description": "Delete an issue",
-                "enabled": false
-              }
-            ],
-            "last_error": null,
-            "sign_in": {
-              "issuer": "https://mcp.linear.app",
-              "client_id": "x1Yz",
-              "scopes": ["read", "write"],
-              "resource": "https://mcp.linear.app/mcp",
-              "token_endpoint": "https://mcp.linear.app/token",
-              "renewable": true
-            },
-            "also_in_claude": [
-              {
-                "member": "aaaaaaaa-.../org-a",
-                "label": "Work",
-                "name": "Linear"
-              }
-            ]
-          }
-        ]
-      }
-    }
-  ]
-}
-```
-
-### `claude gateway refresh`
-
-`chatkeep claude gateway refresh --json [KEY]`
-
-Asks each connector whose `state` is `ready` for its tools, side by side, and keeps the lists;
-with `KEY`, only that one. It takes neither `-n` nor `-y` and is not kept in the history: it only
-renews what the servers gave, as an index does. `gateway serve --http` also does this by itself,
-in the background, for connectors whose list is older than 10 minutes.
-
-`data` is `{"connectors": [...]}`, one entry per connector asked, sorted by key:
-
-| Field         | Type           | Meaning                                                                                                                             |
-| ------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `key`         | string         | The connector.                                                                                                                      |
-| `name`        | string         | Its name.                                                                                                                           |
-| `ok`          | bool           | Whether it answered.                                                                                                                |
-| `tools_total` | int or null    | How many tools it has now; `null` when it failed.                                                                                   |
-| `error`       | string or null | One plain sentence, e.g. `"Sign in to Linear again in Chatkeep."`.                                                                  |
-| `reason`      | string or null | The [reason](#reasons) word of the failure: `unreachable`, `sign_in_needed`, `key_refused`, `keychain_unavailable` or `bad_answer`. |
-
-With `KEY`, a connector that is not `ready`, or that fails, fails the command with that reason
-instead. A connector that fails is also written down in its `last_error`; one whose sign-in could
-not be renewed gets `state` `sign_in_again` and leaves the list the gateway hands on.
-
-### `claude gateway address`
-
-`chatkeep claude gateway address --json` (also `claude gateway address show`)
-
-The gateway as one address on this computer, for MCP clients: Claude Code in a terminal, Cursor
-and others that speak MCP over HTTP. `chatkeep claude gateway serve
---http` answers there (see [serve](#claude-gateway-serve)); the launch agent
-`dev.chatkeep.gateway` keeps it answering from login on (macOS only). The address is
-`http://127.0.0.1:PORT/mcp/KEY`: the key is 32 random bytes in base64url, made once, kept in
-`gateway/address.json` in chatkeep's home (mode 600) and nowhere else. Anyone who has the whole
-address can use the user's connectors. This command is the only one that gives it; the writes
-below leave it out.
-
-It reads `gateway/address.json` and asks launchd whether the agent is installed and running.
-When there is an address, it asks `GET /health` on its port which chatkeep answers there. It
-writes nothing and makes no address.
-
-`data`:
-
-| Field                 | Type           | Meaning                                                                                                                                  |
-| --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `settings_path`       | string         | `gateway/address.json` in chatkeep's home.                                                                                               |
-| `address`             | object or null | `null` when there is no address yet. Else `url` (the whole address, key and all), `port` (int), `made_at` (time: when the key was made). |
-| `service`             | object         | The background service, see [Gateway service](#gateway-service).                                                                         |
-| `claude_code_command` | string or null | The command that adds the address to Claude Code: `claude mcp add --transport http chatkeep URL`. `null` without an address.             |
-
-#### Gateway service
-
-| Field          | Type           | Meaning                                                                                                                                                                                            |
-| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label`        | string         | Always `dev.chatkeep.gateway`.                                                                                                                                                                     |
-| `available`    | bool           | Whether this system can run it in the background: `true` on macOS.                                                                                                                                 |
-| `agent_path`   | string or null | Its launch agent file; `null` where it is not available.                                                                                                                                           |
-| `installed`    | bool           | Whether that file is there.                                                                                                                                                                        |
-| `running`      | bool           | Whether launchd has it loaded.                                                                                                                                                                     |
-| `version`      | string or null | The chatkeep version that answers `GET /health` on the address's port; `null` when nothing (or something other than chatkeep) answers there. It also answers for a `serve --http` started by hand. |
-| `this_version` | string         | The version of the chatkeep that ran this command. When `version` differs, `address on` makes this one take over.                                                                                  |
-
-```json
-{
-  "ok": true,
-  "command": "claude gateway address show",
-  "dry_run": false,
-  "results": [
-    {
-      "tool": "claude",
-      "data": {
-        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
-        "address": {
-          "port": 47600,
-          "made_at": "2026-12-07T10:00:00Z",
-          "url": "http://127.0.0.1:47600/mcp/0000000000000000000000000000000000000000000"
-        },
-        "service": {
-          "label": "dev.chatkeep.gateway",
-          "available": true,
-          "agent_path": "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
-          "installed": true,
-          "running": true,
-          "version": "1.8.0",
-          "this_version": "1.8.0"
-        },
-        "claude_code_command": "claude mcp add --transport http chatkeep http://127.0.0.1:47600/mcp/0000000000000000000000000000000000000000000"
-      }
-    }
-  ]
-}
-```
-
-#### The address writes
-
-```
-chatkeep claude gateway address on   --json (-n | -y)
-chatkeep claude gateway address off  --json (-n | -y)
-chatkeep claude gateway address new  --json (-n | -y)
-chatkeep claude gateway address port --json (-n | -y) PORT
-```
-
-- **`on`** makes the address when there is none (port 47600), then installs the launch agent
-  (`RunAtLoad`, `KeepAlive`) that runs this chatkeep with `claude gateway serve --http`, and
-  starts it. When it is installed already it is started again, so this chatkeep takes over after
-  an update. It then waits up to 5 seconds for `GET /health` to answer; when nothing does,
-  `warnings` says so (the agent stays installed). A port that another program uses fails with
-  `port_taken` before anything changes. On a system other than macOS it fails (`failed`, no
-  reason).
-- **`off`** stops the agent and removes its file. The address stays. When it was not on, the line
-  is in `skipped`.
-- **`new`** makes a new key: the old address stops working at once, also in a `serve --http`
-  that runs. A file that cannot be read is replaced too. When the agent is installed, it is
-  started again.
-- **`port`** keeps the key and changes the port (1024 to 65535); without an address yet it makes
-  one on that port. A port another program uses fails with `port_taken`; the same port is a line
-  in `skipped`. When the agent is installed, it is started again.
-
-A dry run writes, installs and starts nothing. Every one of them is kept in chatkeep's history
-when it is no dry run, never with the key. No report line holds the key.
-
-`data` is the [Report](#report) plus `settings_path`, `address` and `service` as in
-[`claude gateway address`](#claude-gateway-address), as they are afterwards (in a dry run: as
-they are now), except that `address` has no `url` and there is no `claude_code_command`.
-Titles: `Gateway address on`, `Gateway address off`, `Gateway address new`,
-`Gateway address port`.
-
-```json
-{
-  "ok": true,
-  "command": "claude gateway address on",
-  "dry_run": false,
-  "results": [
-    {
-      "tool": "claude",
-      "data": {
-        "title": "Gateway address on",
-        "warnings": [],
-        "skipped": [],
-        "applied": [
-          "make the gateway address, on port 47600",
-          "keep the gateway address answering in the background, from login on (~/Library/LaunchAgents/dev.chatkeep.gateway.plist)"
-        ],
-        "rewritten_keys": [],
-        "settings_path": "/Users/me/.chatkeep/gateway/address.json",
-        "address": { "port": 47600, "made_at": "2026-12-07T10:00:00Z" },
-        "service": {
-          "label": "dev.chatkeep.gateway",
-          "available": true,
-          "agent_path": "/Users/me/Library/LaunchAgents/dev.chatkeep.gateway.plist",
-          "installed": true,
-          "running": true,
-          "version": "1.8.0",
-          "this_version": "1.8.0"
-        }
-      }
-    }
-  ]
-}
-```
-
-### `claude gateway log`
-
-`chatkeep claude gateway log --json [--last N] [--connector NAME_OR_KEY] [--failed]` (default 50)
-
-What used the gateway's [address](#claude-gateway-address): one entry per request that reached
-it, newest first. `gateway serve --http` writes a line for every request at `/mcp/...`, also one it
-turned away, before it sends the answer. A notification (answered with 202), the event stream
-(`GET` with `Accept: text/event-stream`) and `GET /health` get no line. The file is
-`gateway/traffic.jsonl` in chatkeep's home, one JSON object per line, readable by the user only
-(mode 600). It holds at most 5,000 lines: a write that would make it longer first rewrites it to
-the newest 4,000 (the new line included), whole or not at all. A line that cannot be written is
-dropped; the request goes on as if nothing happened. A line that cannot be read is skipped.
-
-The log never holds the key or any part of the path, the arguments of a call, what came back,
-a request or answer body, a header other than the `User-Agent`, or a message a server wrote:
-only the reason words below.
-
-- `--last N`: at most N entries, 1 to 5000, counted from the newest after the filters.
-- `--connector NAME_OR_KEY`: only calls to that connector, by the `key` or `name` the entry
-  has (case ignored). A connector that was removed since still matches its old entries, and one
-  that matches nothing gives an empty list, not an error.
-- `--failed`: only entries with `ok` false, refused requests included.
-
-One result, `tool: "claude"`. `data`:
-
-| Field     | Type   | Meaning                                                               |
-| --------- | ------ | --------------------------------------------------------------------- |
-| `path`    | string | The log file.                                                         |
-| `total`   | int    | Every line in the file, before the filters, unreadable ones included. |
-| `shown`   | int    | How many entries `entries` has.                                       |
-| `entries` | array  | One [traffic entry](#traffic-entry) each, newest first.               |
-
-#### Traffic entry
-
-| Field         | Type           | Meaning                                                                                                                                                                                            |
-| ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `at`          | time           | When the request arrived.                                                                                                                                                                          |
-| `kind`        | string         | `call` (`tools/call`), `list` (`tools/list`), `start` (`initialize`), `refused` (turned away before the server read it), `other` (any other request that got an answer, such as `ping`).           |
-| `client`      | string or null | For `start`: `clientInfo.name` and `clientInfo.version` the client sent. Else, or without them, its `User-Agent`. Without control characters, at most 80 characters. `null` when there is neither. |
-| `connector`   | object or null | `{"key", "name"}` of the connector, for a call of a tool the gateway hands on. `null` otherwise.                                                                                                   |
-| `tool`        | string or null | For a call: the tool's own name on its server, without the prefix. For a tool the gateway does not hand on, the name as asked, at most 120 characters. `null` for every other kind.                |
-| `ok`          | bool           | Whether it worked. A call worked when its server answered without a JSON-RPC error and without `isError: true`.                                                                                    |
-| `reason`      | string or null | Why not, see below. `null` when `ok`.                                                                                                                                                              |
-| `duration_ms` | int            | From the arrival of the request until the answer was ready.                                                                                                                                        |
-| `status`      | int            | The HTTP status sent.                                                                                                                                                                              |
-
-The words of `reason`. New ones may be added: show an unknown one as "did not work".
-
-| `kind`    | `reason`               | When                                                                                                                          |
-| --------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `call`    | `unreachable`          | The server does not answer, or chatkeep was still renewing its sign-in.                                                       |
-| `call`    | `sign_in_needed`       | The connector is not signed in, or its sign-in ran out and could not be renewed.                                              |
-| `call`    | `key_refused`          | The server refused the key chatkeep has for it.                                                                               |
-| `call`    | `keychain_unavailable` | chatkeep could not read its sign-in from the Keychain.                                                                        |
-| `call`    | `bad_answer`           | The server answered with an error (a JSON-RPC error too), or not like an MCP server.                                          |
-| `call`    | `tool_error`           | The tool answered, with `isError: true`.                                                                                      |
-| `call`    | `unknown_tool`         | The gateway hands on no tool of that name (switched off, its connector off or signed out, or never there), or none was named. |
-| `other`   | `unknown_method`       | The server has no such method (JSON-RPC `-32601`).                                                                            |
-| `refused` | `wrong_key`            | A wrong or missing key, or a path other than `/mcp/KEY` (404).                                                                |
-| `refused` | `origin`               | The request had an `Origin` header, as one from a web page has (403).                                                         |
-| `refused` | `host`                 | A `Host` other than `127.0.0.1:PORT` or `localhost:PORT` (403).                                                               |
-| `refused` | `method`               | A method other than `GET` and `POST` (405).                                                                                   |
-| `refused` | `accept`               | A `GET` without `Accept: text/event-stream` (406).                                                                            |
-| `refused` | `too_large`            | A body over 4 MiB (413).                                                                                                      |
-| `refused` | `protocol_version`     | An `MCP-Protocol-Version` header the server does not speak (400).                                                             |
-| `refused` | `invalid_json`         | A body that is no JSON, a batch, or no JSON-RPC message (400).                                                                |
-
-```json
-{
-  "ok": true,
-  "command": "claude gateway log",
-  "dry_run": false,
-  "results": [
-    {
-      "tool": "claude",
-      "data": {
-        "path": "/Users/me/.chatkeep/gateway/traffic.jsonl",
-        "total": 123,
-        "shown": 2,
-        "entries": [
-          {
-            "at": "2026-12-07T20:15:03Z",
-            "kind": "call",
-            "client": "claude-code 2.1.0",
-            "connector": { "key": "sentry", "name": "Sentry" },
-            "tool": "search_issues",
-            "ok": true,
-            "reason": null,
-            "duration_ms": 412,
-            "status": 200
-          },
-          {
-            "at": "2026-12-07T20:14:58Z",
-            "kind": "refused",
-            "client": "curl/8.7.1",
-            "connector": null,
-            "tool": null,
-            "ok": false,
-            "reason": "wrong_key",
-            "duration_ms": 0,
-            "status": 404
-          }
-        ]
-      }
-    }
-  ]
-}
-```
-
-#### `claude gateway log clear`
-
-`chatkeep claude gateway log clear --json (-n | -y)`
-
-Empties the log. No copy of it is kept. A dry run counts the entries and empties nothing. When it
-is no dry run it is kept in chatkeep's history. `data` is the [Report](#report) plus `path` (the
-log file). Title: `Gateway log clear`. `applied` has one line, e.g.
-`"empty the traffic log (123 entries); no copy is kept"`; a log that is empty already gives
-`skipped: ["the traffic log is empty"]` and no `applied` line.
-
 ### `--version`
 
 `chatkeep --json --version`
@@ -2835,11 +2407,7 @@ nothing) or `-y` (run), or fails with `needs_confirmation`:
 `claude accounts cp`, `claude accounts prune`, `claude cache clear`, `claude sync` (running a
 sync), `claude sync set`, `claude sync add`, `claude sync rm`, `claude sync decide`,
 `claude sync restore-environments`, `claude connectors make-local`,
-`claude connectors remove-local`, `claude plugins make-local`, `claude plugins remove-local`,
-`claude gateway add`, `claude gateway rename`, `claude gateway remove`, `claude gateway on`,
-`claude gateway off`, `claude gateway tools` (with `--on`, `--off`, `--only` or `--all`),
-`claude gateway sign-in`, `claude gateway set-key`, `claude gateway sign-out`,
-`claude gateway uninstall`, `claude gateway log clear`.
+`claude connectors remove-local`, `claude plugins make-local`, `claude plugins remove-local`.
 
 These write without asking and take neither flag, as without `--json`: `claude accounts name`,
 `claude sync auto on`, `claude sync auto off`, `queue add`.
@@ -2905,22 +2473,19 @@ Example (`chatkeep mv -n --json --profile default ~/projects/auth /tmp/new`):
 
 ### Per command
 
-| Command                                                                                                                                                            | Result `tool`        | `data`                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | --------------------------------------------------------------------------------- |
-| `mv`, `cp`, `rm`, `combine`, `export`, `import`                                                                                                                    | each tool it ran for | Report                                                                            |
-| `split`                                                                                                                                                            | each tool it ran for | Report plus `chats`, see [split](#split)                                          |
-| `cursor save`, `cursor rx`, `cursor cache clear`                                                                                                                   | `cursor`             | Report                                                                            |
-| `claude accounts cp`, `claude accounts name`, `claude accounts prune`, `claude cache clear`, `claude sync`, `claude sync set`, `claude sync add`, `claude sync rm` | `claude`             | Report                                                                            |
-| `claude sync decide`                                                                                                                                               | `claude`             | Report                                                                            |
-| `claude sync restore-environments`                                                                                                                                 | `claude`             | Report plus `backup`, see [there](#claude-sync-restore-environments)              |
-| `claude sync auto on`, `claude sync auto off`                                                                                                                      | `claude`             | Report plus `auto` (the status afterwards)                                        |
-| `claude connectors make-local`, `claude connectors remove-local`                                                                                                   | `claude`             | Report plus fields, see [there](#claude-connectors-make-local)                    |
-| `claude plugins make-local`, `claude plugins remove-local`                                                                                                         | `claude`             | Report plus fields, see [there](#claude-plugins-make-local)                       |
-| `claude gateway` writes                                                                                                                                            | `claude`             | Report plus fields, see [there](#claude-gateway-add-and-the-other-gateway-writes) |
-| `claude gateway address on`, `off`, `new`, `port`                                                                                                                  | `claude`             | Report plus fields, see [there](#the-address-writes)                              |
-| `claude gateway log clear`                                                                                                                                         | `claude`             | Report plus `path`, see [there](#claude-gateway-log)                              |
-| `queue rm`, `queue clear`, `queue retry`                                                                                                                           | `null`               | Report: one `applied` line per entry, `"<verb> <id> <command>"`                   |
-| `queue execute`                                                                                                                                                    | `null`               | Report plus `entries`, see [queue execute](#queue-execute)                        |
+| Command                                                                                                                                                            | Result `tool`        | `data`                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | -------------------------------------------------------------------- |
+| `mv`, `cp`, `rm`, `combine`, `export`, `import`                                                                                                                    | each tool it ran for | Report                                                               |
+| `split`                                                                                                                                                            | each tool it ran for | Report plus `chats`, see [split](#split)                             |
+| `cursor save`, `cursor rx`, `cursor cache clear`                                                                                                                   | `cursor`             | Report                                                               |
+| `claude accounts cp`, `claude accounts name`, `claude accounts prune`, `claude cache clear`, `claude sync`, `claude sync set`, `claude sync add`, `claude sync rm` | `claude`             | Report                                                               |
+| `claude sync decide`                                                                                                                                               | `claude`             | Report                                                               |
+| `claude sync restore-environments`                                                                                                                                 | `claude`             | Report plus `backup`, see [there](#claude-sync-restore-environments) |
+| `claude sync auto on`, `claude sync auto off`                                                                                                                      | `claude`             | Report plus `auto` (the status afterwards)                           |
+| `claude connectors make-local`, `claude connectors remove-local`                                                                                                   | `claude`             | Report plus fields, see [there](#claude-connectors-make-local)       |
+| `claude plugins make-local`, `claude plugins remove-local`                                                                                                         | `claude`             | Report plus fields, see [there](#claude-plugins-make-local)          |
+| `queue rm`, `queue clear`, `queue retry`                                                                                                                           | `null`               | Report: one `applied` line per entry, `"<verb> <id> <command>"`      |
+| `queue execute`                                                                                                                                                    | `null`               | Report plus `entries`, see [queue execute](#queue-execute)           |
 
 Notes:
 
@@ -3091,152 +2656,6 @@ it before the user confirms).
   ]
 }
 ```
-
-### `claude gateway add` and the other gateway writes
-
-```
-chatkeep claude gateway add      --json (-n | -y) --name NAME --url URL [--auth oauth|key|none]
-chatkeep claude gateway rename   --json (-n | -y) KEY --name NAME
-chatkeep claude gateway remove   --json (-n | -y) KEY
-chatkeep claude gateway on       --json (-n | -y) KEY
-chatkeep claude gateway off      --json (-n | -y) KEY
-chatkeep claude gateway tools    --json [(-n | -y)] KEY [--on TOOL...] [--off TOOL...] [--only [TOOL...]] [--all]
-chatkeep claude gateway sign-in  --json (-n | -y) KEY [--wait SECONDS]
-chatkeep claude gateway set-key  --json (-n | -y) KEY          (the key on stdin)
-chatkeep claude gateway sign-out --json (-n | -y) KEY
-chatkeep claude gateway uninstall --json (-n | -y)
-```
-
-`KEY` is a connector's `key`, or its name (case ignored). One that matches nothing fails with
-reason `unknown_connector` and is not repeated in the error.
-
-- **`add`** takes an address with `https://`, or `http://` on this computer only (`127.0.0.1`,
-  `[::1]`, `localhost`), without a user name, password or `#` part. An address the list has
-  already (compared as `claude connectors` compares addresses: a closing `/` makes no difference)
-  is refused, and so is a name it has already. Without `--auth`, chatkeep asks the server once
-  (one MCP `initialize` without a sign-in): an answer makes it `none`, a 401 or 403 makes it
-  `oauth`. A dry run asks too. A connector that needs no sign-in has its tools read at once.
-- **`rename`** changes `name`, and so `prefix` and every `exposed_name`; `key` stays. `warnings`
-  says so: an app that uses the address may ask again before it uses a renamed tool.
-- **`remove`** removes the connector and its Keychain item. In `data`, `connector` is `null`
-  (in a dry run: the connector as it is).
-- **`on`**, **`off`**: whether the gateway hands its tools on. `off` keeps the sign-in.
-- **`tools`** switches tools on or off by their name on the server: `--on` and `--off` change
-  those, `--only` sets the whole choice at once (exactly these on, every other off; `--only`
-  alone switches all off), `--all` switches all on. A name the server did not list fails with
-  `unknown_tool`. A tool the server adds later is on. Without any of these flags it changes
-  nothing, needs neither `-n` nor `-y`, and returns the same shape with empty lists.
-- **`sign-in`** signs chatkeep in, in the user's browser, and waits until that is done (default
-  420 seconds, `--wait` 1 to 3600). It finds the sign-in service from the server (RFC 9728: the
-  `resource_metadata` of a 401, else `/.well-known/oauth-protected-resource` with and without the
-  path; then RFC 8414 `/.well-known/oauth-authorization-server` or
-  `/.well-known/openid-configuration`), registers chatkeep there as a public client named
-  `Chatkeep` (a later sign-in reuses that registration when its port on 127.0.0.1 is free, so
-  the redirect still fits), and asks for the scopes the server's challenge names, else the ones
-  the resource says it supports. It uses PKCE (S256), `state`, the resource indicator, and checks
-  `iss`. The answer comes back to `http://127.0.0.1:PORT/callback`; nothing else can finish it.
-  A dry run only finds the sign-in service: it registers nothing, opens no browser, writes
-  nothing. A run that is stopped leaves the connector as it was (apart from a registration it
-  may reuse). A connector with a key that signs in becomes `oauth`.
-- **`set-key`** reads the key from stdin (to its end; one closing line break is dropped). It is
-  checked with one `initialize` with `Authorization: Bearer KEY`, then kept, and the connector
-  becomes `key`. A dry run reads nothing and checks nothing.
-- **`sign-out`** removes the Keychain item; the connector stays, `state` `signed_out`.
-- **`uninstall`** cleans up after an older version of chatkeep, which put the entry `Chatkeep`
-  in `mcpServers` of the app's `claude_desktop_config.json` so the app started the gateway. The
-  gateway no longer starts that way (see [serve](#claude-gateway-serve)). It takes that entry out
-  when it is there. Every other key of the file is kept, in its order. Before it writes, the file
-  as it was is copied to `backups/claude-desktop-config/` in chatkeep's home; both are written
-  whole or not at all, readable by the user only (mode 600). A file that is no valid JSON is not
-  changed (`config_unreadable`). Without the entry, or without the desktop app, there is nothing
-  to remove: `applied` is empty and `skipped` says why. The app reads its settings only when it
-  starts: `next_step` says to quit and open it again. chatkeep never starts or quits the app.
-
-Every one of them is kept in chatkeep's history when it is no dry run, with the key and names
-but never an address or a key. `refresh` and `tools` without flags are not.
-
-`data` is the [Report](#report) plus `connector`: the [gateway connector](#gateway-connector) as
-it is afterwards (in a dry run: as it would be). Titles: `Gateway add`, `Gateway rename`,
-`Gateway remove`, `Gateway on`, `Gateway off`, `Gateway tools`, `Gateway sign-in`,
-`Gateway set-key`, `Gateway sign-out`, `Gateway uninstall`. Besides:
-
-| Command     | Field           | Type           | Meaning                                                                                                                           |
-| ----------- | --------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `add`       | `next_step`     | string or null | What the user does next: sign in, or give a key. `null` when it is ready.                                                         |
-| `sign-in`   | `authorization` | object         | `issuer`, `scopes` (array), `reused_registration` (bool), `renewable` (bool, or null in a dry run: whether a refresh token came). |
-| `uninstall` | `config_path`   | string or null | The app's `claude_desktop_config.json`; `null` when the desktop app was not found. `uninstall` has no `connector`.                |
-| `uninstall` | `backup_path`   | string or null | Where the old settings were copied; `null` when nothing was written.                                                              |
-| `uninstall` | `next_step`     | string or null | Quit and open the Claude app again; `null` in a dry run and when nothing changed.                                                 |
-
-```json
-{
-  "ok": true,
-  "command": "claude gateway add",
-  "dry_run": false,
-  "results": [
-    {
-      "tool": "claude",
-      "data": {
-        "title": "Gateway add",
-        "warnings": [
-          "Linear needs a sign-in: chatkeep claude gateway sign-in linear"
-        ],
-        "skipped": [],
-        "applied": ["add Linear as linear (https://mcp.linear.app/mcp)"],
-        "rewritten_keys": [],
-        "connector": {
-          "key": "linear",
-          "name": "Linear",
-          "auth": "oauth",
-          "state": "signed_out",
-          "...": "as in claude gateway ls"
-        },
-        "next_step": "Sign in: chatkeep claude gateway sign-in linear."
-      }
-    }
-  ]
-}
-```
-
-### `claude gateway serve`
-
-`chatkeep claude gateway serve --http [--port PORT]` is the gateway's MCP server at its
-[address](#claude-gateway-address), until it is stopped; it makes the address first when there is
-none. It has no `--json` output (`unsupported_in_json`) and is not kept in the history. `--port`
-changes the port for this run only. The launch agent of `address on` runs it this way.
-
-`serve` without `--http` does not serve: it writes one line to stderr and exits with 1. It says
-the gateway is no longer started by the Claude app, to use the address
-(`chatkeep claude gateway address`), and that `chatkeep claude gateway uninstall` removes the old
-entry. Only that entry, put in the app's settings by an older version of chatkeep, starts `serve`
-that way.
-
-It answers `initialize` (capability `tools.listChanged`) and `tools/list` at once from the list
-of connectors, without contacting a server or the Keychain, and sends
-`notifications/tools/list_changed` when that list changes on disk. `tools/call` goes to the
-connector's server; a failure comes back as a tool result with `isError` and one plain sentence.
-Results are passed on unchanged. It listens on 127.0.0.1 only, and speaks MCP Streamable HTTP
-without sessions (no `Mcp-Session-Id`):
-
-- `POST /mcp/KEY` with one JSON-RPC message (at most 4 MiB, else 413). A request gets its answer
-  as `application/json` (200), a `tools/call` when the connector answered. A notification or an
-  answer of the client gets 202 without a body. A batch (a JSON array) or a message that is not
-  JSON gets 400 with a JSON-RPC error (`-32600` or `-32700`).
-- `GET /mcp/KEY` with `Accept: text/event-stream` opens an event stream that stays open: it
-  carries `notifications/tools/list_changed` to every open stream when the tools change, and a
-  comment line now and then. Without that `Accept`: 406.
-- `DELETE`, `OPTIONS` and every other method: 405. `GET /health` answers
-  `{"name": "chatkeep", "version": "..."}` without the key.
-- A wrong or missing key, and every other path: 404, without a body.
-- A request with an `Origin` header (a web page): 403. No CORS header is ever sent.
-- A `Host` other than `127.0.0.1:PORT` or `localhost:PORT`: 403.
-- An `MCP-Protocol-Version` header that is not one of the versions the server speaks: 400.
-
-A port that another program uses makes it fail at once with `port_taken`. The line it writes to
-stderr names the port, never the key.
-
-Every request at `/mcp/...`, also one it turns away, gets a line in the
-[traffic log](#claude-gateway-log), never with the key, the body or a server's message.
 
 ### `split`
 

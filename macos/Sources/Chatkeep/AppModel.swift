@@ -33,22 +33,8 @@ enum Action {
     /// Take one account (`account/organization`) out of a sync profile, or remove the whole
     /// profile when `member` is `nil`.
     case removeFromSyncProfile(name: String, member: String?)
-    /// Add a connector to Chatkeep; a name and address to start with, from a connector of
-    /// Claude accounts.
-    case addGatewayConnector(name: String = "", url: String = "")
-    case gatewaySignIn(GatewayConnector)
-    case gatewayKey(GatewayConnector)
-    case gatewaySignOut(GatewayConnector)
-    case gatewayTools(GatewayConnector)
-    case renameGatewayConnector(GatewayConnector)
-    case removeGatewayConnector(GatewayConnector)
-    /// The gateway's own address, for Claude Code, Cursor and other apps.
-    case turnOnGatewayAddress
-    case turnOffGatewayAddress
-    case newGatewayAddress
-    case gatewayAddressPort(current: Int)
-    /// Every request that reached the address. Only Clear Log in it changes data.
-    case gatewayTraffic
+    case makeConnectorLocal(Connector)
+    case removeLocalConnector(Connector)
     case makePluginLocal(Plugin)
     case removeLocalPlugin(Plugin)
 }
@@ -74,12 +60,10 @@ final class Loadable<Value> {
     var hasLoaded: Bool { value != nil }
 
     /// Runs `command` and keeps what `transform` makes of the answer; `nil` counts as an error.
-    /// `loaded` gets the value once it is kept.
     func load<Payload>(
         _ command: Command<Payload>,
         with runner: ChatkeepRunner,
-        _ transform: @escaping (Response<Payload>) -> Value?,
-        loaded: @escaping (Value) -> Void = { _ in }
+        _ transform: @escaping (Response<Payload>) -> Value?
     ) {
         task?.cancel()
         isLoading = true
@@ -88,9 +72,8 @@ final class Loadable<Value> {
             do throws(ChatkeepError) {
                 let response = try await runner.run(command)
                 guard !Task.isCancelled else { return }
-                if let kept = transform(response) {
-                    value = kept
-                    loaded(kept)
+                if let loaded = transform(response) {
+                    value = loaded
                 } else {
                     error = ChatkeepError(kind: .unreadableOutput, message: "The chatkeep tool gave no result for \(response.command).")
                 }

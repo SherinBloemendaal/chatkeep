@@ -38,7 +38,7 @@ pub fn is_write(command: &Command) -> bool {
             ClaudeCommand::Accounts(args) => matches!(args.action, AccountsAction::Cp(_)),
             // Connectors and plugins change through Claude Code's own command, which is safe
             // while Claude Code runs, so they never wait in the queue.
-            // The gateway keeps its own files and never touches the chats.
+            // The gateway is gone: its command only says where it went.
             ClaudeCommand::Cache(_)
             | ClaudeCommand::Connectors(_)
             | ClaudeCommand::Gateway(_)
@@ -109,7 +109,7 @@ pub fn perform(rt: &claude::Runtime, command: Command) -> Result<Outcome> {
             },
             ClaudeCommand::Connectors(args) => connectors::cmd::connectors(rt, args),
             ClaudeCommand::Plugins(args) => connectors::cmd::plugins(rt, args),
-            ClaudeCommand::Gateway(args) => claude::gateway::cmd::gateway(rt, args),
+            ClaudeCommand::Gateway(_) => Err(claude::gateway::moved()),
             ClaudeCommand::Sync(args) => match args.action {
                 None => run_sync(rt, args.profile.as_deref()),
                 Some(SyncAction::Profiles) => Ok(text(sync_profiles(rt)?)),

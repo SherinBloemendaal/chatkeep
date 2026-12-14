@@ -26,6 +26,7 @@ struct PluginsView: View {
                         if model.pluginList.hasLoaded {
                             LocalBanners(
                                 model: model,
+                                noun: "plugins",
                                 notInEveryAccount: model.pluginList.value?.notInEveryAccount,
                                 isSame: isSame
                             )

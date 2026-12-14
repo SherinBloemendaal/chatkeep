@@ -4,7 +4,6 @@
 mod claude;
 mod connectors;
 mod cursor;
-mod gateway;
 mod local;
 mod shape;
 
@@ -17,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::claude::Busy;
-use crate::claude::gateway::args::GatewayAction;
 use crate::cli::{
     self, AccountsAction, ClaudeCacheAction, ClaudeCommand, Cli, Command, CursorCommand,
     QueueAction, Route, SyncAction, SyncAutoAction, Tools,
@@ -385,9 +383,7 @@ pub fn label(command: &Command) -> String {
             ClaudeCommand::Plugins(args) => {
                 return format!("claude plugins {}", args.action().word());
             }
-            ClaudeCommand::Gateway(args) => {
-                return format!("claude gateway {}", args.action().word());
-            }
+            ClaudeCommand::Gateway(_) => &["claude", "gateway"],
             ClaudeCommand::Sync(args) => match &args.action {
                 None => &["claude", "sync"],
                 Some(SyncAction::Profiles) => &["claude", "sync", "profiles"],
@@ -454,7 +450,7 @@ fn confirmed_write(command: &Command) -> bool {
             ClaudeCommand::Cache(args) => matches!(args.action, ClaudeCacheAction::Clear(_)),
             ClaudeCommand::Connectors(args) => args.action().is_write(),
             ClaudeCommand::Plugins(args) => args.action().is_write(),
-            ClaudeCommand::Gateway(args) => args.action().is_write(),
+            ClaudeCommand::Gateway(_) => false,
             ClaudeCommand::Sync(args) => matches!(
                 args.action,
                 None | Some(
@@ -512,10 +508,17 @@ fn check(command: &Command) -> Option<Refusal> {
                     ..
                 }),
         }) => return Some(unsupported(&name)),
+        // The gateway moved to hando: no command of it runs, and a program that asks in
+        // JSON changes nothing, the old address in the background included.
         Command::Claude(cli::ClaudeArgs {
-            command: ClaudeCommand::Gateway(args),
-        }) if matches!(args.action, Some(GatewayAction::Serve(_))) => {
-            return Some(unsupported(&name));
+            command: ClaudeCommand::Gateway(_),
+        }) => {
+            let hint = format!("Get it at {}.", crate::claude::gateway::HANDO);
+            return Some(Refusal::new(
+                "moved",
+                crate::claude::gateway::MOVED,
+                Some(&hint),
+            ));
         }
         _ => {}
     }

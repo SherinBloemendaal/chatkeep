@@ -276,10 +276,7 @@ struct MenuCommands: Commands {
         case .stats: app.stats.load(fresh: fresh)
         case .accounts: app.accounts.loadAll()
         case .chats, .tasks, .environments: app.syncItems.reload(with: app.accounts)
-        case .connectors:
-            app.connectors.loadAll()
-            app.connectors.refreshGateway()
-        case .plugins: app.connectors.loadAll()
+        case .connectors, .plugins: app.connectors.loadAll()
         case .todo:
             app.connectors.loadAll()
             // What the Claude app has open sets the state of each card.

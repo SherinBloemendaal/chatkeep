@@ -1,13 +1,12 @@
 //! A fake `~/.claude`, `~/.claude.json`, and Claude desktop app folder.
 
 use anyhow::Result;
-use chatkeep::claude::{self, gateway, ops, slug::project_slug};
+use chatkeep::claude::{self, ops, slug::project_slug};
 use chatkeep::cursor::process::{ProcessInfo, ProcessSource};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 pub const SESSION: &str = "11111111-1111-4111-8111-111111111111";
 pub const OTHER: &str = "22222222-2222-4222-8222-222222222222";
@@ -34,120 +33,10 @@ pub fn process(pid: u32, exe: &str) -> ProcessInfo {
     }
 }
 
-/// A background service for the gateway's address that only remembers what it was asked:
-/// no test ever installs or starts a real one, or looks at a real port.
-#[derive(Default)]
-pub struct FakeService {
-    pub state: Mutex<ServiceState>,
-}
-
-#[derive(Default, Clone)]
-pub struct ServiceState {
-    pub installed: bool,
-    pub running: bool,
-    pub starts: usize,
-    pub stops: usize,
-    /// What answers on each port, as `version_at` gives it.
-    pub answering: BTreeMap<u16, String>,
-    /// Ports another program uses.
-    pub taken: Vec<u16>,
-    /// chatkeep's home: `start` makes the port of its address answer, as a real start would.
-    pub home: Option<PathBuf>,
-}
-
-impl FakeService {
-    pub fn get(&self) -> ServiceState {
-        self.state.lock().unwrap().clone()
-    }
-
-    pub fn with<T>(&self, change: impl FnOnce(&mut ServiceState) -> T) -> T {
-        change(&mut self.state.lock().unwrap())
-    }
-}
-
-impl gateway::service::Service for FakeService {
-    fn available(&self) -> Result<()> {
-        Ok(())
-    }
-
-    fn path(&self) -> Result<PathBuf> {
-        Ok(PathBuf::from(
-            "/fake/LaunchAgents/dev.chatkeep.gateway.plist",
-        ))
-    }
-
-    fn installed(&self) -> Result<bool> {
-        Ok(self.get().installed)
-    }
-
-    fn running(&self) -> Result<bool> {
-        Ok(self.get().running)
-    }
-
-    fn start(&self) -> Result<PathBuf> {
-        let mut state = self.state.lock().unwrap();
-        state.installed = true;
-        state.running = true;
-        state.starts += 1;
-        if let Some(home) = &state.home
-            && let Some(address) = gateway::address::Address::load(home)?
-        {
-            let port = address.port;
-            state
-                .answering
-                .insert(port, env!("CARGO_PKG_VERSION").to_string());
-        }
-        drop(state);
-        self.path()
-    }
-
-    fn stop(&self) -> Result<bool> {
-        let mut state = self.state.lock().unwrap();
-        let was = state.installed || state.running;
-        state.installed = false;
-        state.running = false;
-        state.stops += 1;
-        state.answering.clear();
-        Ok(was)
-    }
-
-    fn version_at(&self, port: u16) -> Option<String> {
-        self.get().answering.get(&port).cloned()
-    }
-
-    fn port_free(&self, port: u16) -> bool {
-        !self.get().taken.contains(&port)
-    }
-}
-
-/// Gateway hooks that never reach the real Keychain, a browser, stdin or launchd.
-pub fn gateway_hooks(service: Arc<FakeService>) -> gateway::Hooks {
-    struct NoBrowser;
-    impl gateway::Browser for NoBrowser {
-        fn open(&self, _url: &str) -> Result<()> {
-            anyhow::bail!("tests open no browser")
-        }
-    }
-    struct NoInput;
-    impl gateway::KeyInput for NoInput {
-        fn read(&self, _interactive: bool) -> Result<String> {
-            anyhow::bail!("tests read no stdin")
-        }
-    }
-    gateway::Hooks {
-        keychain: Arc::new(gateway::secrets::Memory::default()),
-        browser: Arc::new(NoBrowser),
-        input: Arc::new(NoInput),
-        service,
-    }
-}
-
 pub struct Home {
     _root: tempfile::TempDir,
     pub root: PathBuf,
     pub rt: claude::Runtime,
-    /// The gateway's background service, as `rt` has it.
-    pub service: Arc<FakeService>,
 }
 
 impl Home {
@@ -162,8 +51,6 @@ impl Home {
             chatkeep_home: path.join("chatkeep"),
         };
         fs::create_dir_all(layout.projects_dir()).unwrap();
-        let service = Arc::new(FakeService::default());
-        service.with(|state| state.home = Some(layout.chatkeep_home.clone()));
         let rt = claude::Runtime {
             layout,
             dry_run: false,
@@ -175,13 +62,11 @@ impl Home {
             cache: true,
             fresh: false,
             session_account: None,
-            gateway: gateway_hooks(service.clone()),
         };
         Self {
             _root: root,
             root: path,
             rt,
-            service,
         }
     }
 

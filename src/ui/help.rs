@@ -212,13 +212,6 @@ pub const GROUPS: &[Group] = &[
                 "Connectors per account; also make-local and remove-local",
             ),
             entry(
-                ("◇", "^"),
-                "claude",
-                &[],
-                "gateway ls|address|log",
-                "One address with your connectors; also add and sign-in",
-            ),
-            entry(
                 ("◰", "+"),
                 "claude",
                 &[],
