@@ -157,12 +157,8 @@ struct PageHelp: ToolbarContent {
     let help: String
 
     var body: some ToolbarContent {
-        if #available(macOS 26, *) {
-            ToolbarItem(placement: .navigation) { tip }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) { tip }
-        }
+        ToolbarItem(placement: .navigation) { tip }
+            .sharedBackgroundVisibility(.hidden)
     }
 
     private var tip: some View {

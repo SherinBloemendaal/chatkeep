@@ -338,30 +338,18 @@ struct InlineProgress: View {
 // MARK: - Glass
 
 extension View {
-    /// Liquid Glass on macOS 26, a material on macOS 15. Only for the control layer (buttons);
-    /// content blocks are sections (`sectionCard()`). Reduce Transparency and Increase Contrast
-    /// are handled by the system on both.
-    @ViewBuilder
+    /// Liquid Glass. Only for the control layer (buttons); content blocks are sections
+    /// (`sectionCard()`). Reduce Transparency and Increase Contrast are handled by the system.
     func chatkeepGlass(in shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(macOS 26, *) {
-            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            background(.regularMaterial, in: shape)
-        }
+        glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
     }
 
-    /// The main action of a view: prominent glass in the brand teal, or a prominent bordered button.
-    @ViewBuilder
+    /// The main action of a view: prominent glass in the system accent colour.
     func primaryActionStyle() -> some View {
-        if #available(macOS 26, *) {
-            buttonStyle(.glassProminent).tint(Theme.brandTeal).buttonBorderShape(.capsule)
-        } else {
-            buttonStyle(.borderedProminent).tint(Theme.brandTeal).buttonBorderShape(.capsule)
-        }
+        buttonStyle(.glassProminent).buttonBorderShape(.capsule)
     }
 
     /// Prominent when the action is the next step, plain otherwise. A destructive step is red.
-    @ViewBuilder
     func actionStyle(prominent: Bool, destructive: Bool = false) -> some View {
         if prominent, destructive {
             destructiveActionStyle()
@@ -375,21 +363,12 @@ extension View {
     /// The main action when it takes something away: prominent glass in red.
     @ViewBuilder
     func destructiveActionStyle() -> some View {
-        if #available(macOS 26, *) {
-            buttonStyle(.glassProminent).tint(Theme.failure).buttonBorderShape(.capsule)
-        } else {
-            buttonStyle(.borderedProminent).tint(Theme.failure).buttonBorderShape(.capsule)
-        }
+        buttonStyle(.glassProminent).tint(Theme.failure).buttonBorderShape(.capsule)
     }
 
-    /// Other actions next to it: plain glass, or a bordered button.
-    @ViewBuilder
+    /// Other actions next to it: plain glass.
     func secondaryActionStyle() -> some View {
-        if #available(macOS 26, *) {
-            buttonStyle(.glass).buttonBorderShape(.capsule)
-        } else {
-            buttonStyle(.bordered).buttonBorderShape(.capsule)
-        }
+        buttonStyle(.glass).buttonBorderShape(.capsule)
     }
 }
 
@@ -510,17 +489,13 @@ extension View {
     }
 }
 
-/// Several glass shapes that sit together, so they blend and morph as one on macOS 26.
+/// Several glass shapes that sit together, so they blend and morph as one.
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat?
     @ViewBuilder var content: Content
 
     var body: some View {
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
+        GlassEffectContainer(spacing: spacing) { content }
     }
 }
 
@@ -572,14 +547,11 @@ enum Reveal {
     }
 }
 
-/// A fixed gap between toolbar groups, so each group gets its own glass capsule on macOS 26.
-/// Nothing on macOS 15, where the groups sit as before.
+/// A fixed gap between toolbar groups, so each group gets its own glass capsule.
 struct ToolbarGap: ToolbarContent {
     var placement = ToolbarItemPlacement.primaryAction
 
     var body: some ToolbarContent {
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed, placement: placement)
-        }
+        ToolbarSpacer(.fixed, placement: placement)
     }
 }

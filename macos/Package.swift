@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Chatkeep",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v26)],
     products: [
         .executable(name: "Chatkeep", targets: ["Chatkeep"]),
         .library(name: "ChatkeepKit", targets: ["ChatkeepKit"]),
