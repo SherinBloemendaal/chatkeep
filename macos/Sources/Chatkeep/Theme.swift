@@ -24,16 +24,8 @@ extension NSColor {
 }
 
 enum Theme {
-    /// The Chatkeep teal of the app icon, a little lighter in dark mode so it keeps its contrast.
-    static let teal = Color.dynamic(light: 0x0D9488, dark: 0x2CC5B4)
-    static let deepTeal = Color(nsColor: NSColor(hex: 0x0B5F86))
-    /// The exact brand teal, for the tint of primary glass buttons.
-    static let brandTeal = Color(nsColor: NSColor(hex: 0x0D9488))
-    static let brand = LinearGradient(
-        colors: [Color(nsColor: NSColor(hex: 0x2CC5B4)), Color(nsColor: NSColor(hex: 0x0D9488)), deepTeal],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    /// The accent colour the user picked in System Settings. The app has no tint of its own.
+    static let accent = Color.accentColor
 
     /// The plain ground of the detail area and of every sheet, as in System Settings.
     static let ground = Color.dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
@@ -350,6 +342,7 @@ extension View {
     }
 
     /// Prominent when the action is the next step, plain otherwise. A destructive step is red.
+    @ViewBuilder
     func actionStyle(prominent: Bool, destructive: Bool = false) -> some View {
         if prominent, destructive {
             destructiveActionStyle()
@@ -361,7 +354,6 @@ extension View {
     }
 
     /// The main action when it takes something away: prominent glass in red.
-    @ViewBuilder
     func destructiveActionStyle() -> some View {
         buttonStyle(.glassProminent).tint(Theme.failure).buttonBorderShape(.capsule)
     }

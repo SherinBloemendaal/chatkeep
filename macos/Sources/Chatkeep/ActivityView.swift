@@ -150,7 +150,7 @@ struct ActivityView: View {
         case .remove, .removeLocal: Theme.failure
         case .keep: .secondary
         case .note: Theme.warning
-        case .makeLocal: Theme.teal
+        case .makeLocal: Theme.accent
         case .unknown: .secondary
         }
     }

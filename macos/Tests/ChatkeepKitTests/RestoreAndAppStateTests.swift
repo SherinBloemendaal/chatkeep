@@ -62,7 +62,7 @@ private struct RestoreTool {
     }
 }
 
-/// Restore Backup puts back exactly the backup its preview showed.
+/// Restore backup puts back exactly the backup its preview showed.
 @MainActor
 struct RestoreBackupFlowTests {
     @Test func theRealRunNamesTheBackupThePreviewShowed() async throws {

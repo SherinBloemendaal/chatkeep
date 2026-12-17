@@ -440,7 +440,7 @@ public struct PluginReport: Sendable, Hashable, Decodable, ReportPayload {
 public enum MenuTitle {
     /// `title` when `problem` is `nil`, else the title without its ellipsis, a colon and the
     /// reason as it is written, without its last full stop:
-    /// `Make Local: Already local as plane`.
+    /// `Make local: Already local as plane`.
     public static func make(_ title: String, unavailable problem: String?) -> String {
         guard let problem, !problem.isEmpty else { return title }
         var base = title
@@ -496,7 +496,7 @@ extension TodoList.Item {
 
     /// The copy button of the step: the connector's address, or the marketplace of a plugin.
     public var copyAddressTitle: String {
-        kind == .plugin ? "Copy Marketplace Address" : "Copy Address"
+        kind == .plugin ? "Copy marketplace address" : "Copy address"
     }
 
     /// `Add connector`, `Remove plugin`: what to do, before the name.

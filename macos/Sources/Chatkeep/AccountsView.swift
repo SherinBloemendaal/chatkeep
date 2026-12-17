@@ -241,7 +241,7 @@ struct AccountsView: View {
             LoadingView(text: "Reading accounts…")
         } else if model.list.hasLoaded, model.accounts.isEmpty {
             ContentUnavailableView {
-                Label("No Accounts", systemImage: "person.2")
+                Label("No accounts", systemImage: "person.2")
             } description: {
                 Text("The Claude app has not signed in on this Mac yet. Sign in there, then come back.")
             } actions: {
@@ -293,7 +293,7 @@ struct AccountsView: View {
                     NoticeBanner(
                         kind: .wait,
                         title: "Background sync is off",
-                        text: "Nothing syncs on its own. Choose Sync Now when you want the accounts made equal."
+                        text: "Nothing syncs on its own. Choose Sync now when you want the accounts made equal."
                     )
                 }
                 if model.pendingCount > 0 {
@@ -321,7 +321,7 @@ struct AccountsView: View {
             TableColumn("Account") { account in
                 HStack(spacing: 6) {
                     Image(systemName: "person.crop.circle")
-                        .foregroundStyle(account.signedIn ? Theme.teal : .secondary)
+                        .foregroundStyle(account.signedIn ? Theme.accent : .secondary)
                         .accessibilityHidden(true)
                     Text(model.label(for: account.member))
                 }
@@ -332,7 +332,7 @@ struct AccountsView: View {
                 Text(account.email ?? "Unknown").foregroundStyle(account.email == nil ? .tertiary : .secondary)
             }
             .width(min: 140, ideal: 200)
-            TableColumn("Syncs In") { account in
+            TableColumn("Syncs in") { account in
                 let names = model.profileNames(for: account.member)
                 if names.isEmpty {
                     Text("No profile").foregroundStyle(.tertiary)
@@ -341,7 +341,7 @@ struct AccountsView: View {
                 }
             }
             .width(min: 110, ideal: 170)
-            TableColumn("Claude App") { account in
+            TableColumn("Claude app") { account in
                 let presence = ClaudeAppPresence.of(account, app: model.app)
                 if presence.isHighlighted {
                     Pill(text: presence.text, color: .accentColor)
@@ -358,13 +358,13 @@ struct AccountsView: View {
         .contextMenu(forSelectionType: Account.ID.self) { ids in
             if let account = model.accounts.first(where: { ids.contains($0.id) }) {
                 Button("Name…") { model.startRenaming(account) }
-                Button(MenuTitle.make("Copy Chats to Another Account…", unavailable: model.copyChatsProblem)) {
+                Button(MenuTitle.make("Copy chats to another account…", unavailable: model.copyChatsProblem)) {
                     app.present(.copyAccountChats(from: account))
                 }
                 .disabled(model.copyChatsProblem != nil)
                 Divider()
-                Button("Copy Account ID") { Reveal.copy(account.member) }
-                Button("Show Chat List in Finder") { Reveal.inFinder(account.dir) }
+                Button("Copy account ID") { Reveal.copy(account.member) }
+                Button("Show chat list in Finder") { Reveal.inFinder(account.dir) }
             }
         }
     }
@@ -374,12 +374,12 @@ struct AccountsView: View {
     private var profilesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Text("Sync Profiles").font(.headline)
+                Text("Sync profiles").font(.headline)
                 HelpTip(text: Self.profilesHelp)
                 Spacer()
                 AutoSyncToggle(model: model)
                     .padding(.trailing, 8)
-                Button("New Profile…") { app.present(.editSyncProfile(name: nil, adding: false)) }
+                Button("New profile…") { app.present(.editSyncProfile(name: nil, adding: false)) }
                     .secondaryActionStyle()
                     .disabled(model.newProfileProblem != nil)
                     .help(model.newProfileProblem ?? "Choose accounts that should share their chats, scheduled tasks and environments")
@@ -395,7 +395,7 @@ struct AccountsView: View {
                 InlineProgress(text: "Reading sync profiles…")
             } else if model.accounts.count < 2 {
                 EmptyCard(
-                    title: "Sync Needs Two Accounts",
+                    title: "Sync needs two accounts",
                     systemImage: "person.2",
                     text: "Sign in to a second account in the Claude app, or switch to another organization once. It then shows up here."
                 ) {
@@ -404,11 +404,11 @@ struct AccountsView: View {
                 }
             } else {
                 EmptyCard(
-                    title: "No Sync Profile",
+                    title: "No sync profile",
                     systemImage: "person.2",
                     text: "Put accounts in a profile and they get the same chats, scheduled tasks and environments."
                 ) {
-                    Button("New Profile…") { app.present(.editSyncProfile(name: nil, adding: false)) }
+                    Button("New profile…") { app.present(.editSyncProfile(name: nil, adding: false)) }
                         .primaryActionStyle()
                 }
             }
@@ -423,7 +423,7 @@ struct AccountsView: View {
             ToolbarIconButton("Name", systemImage: "pencil", problem: model.nameProblem) {
                 if let account = model.selectedAccount { model.startRenaming(account) }
             }
-            ToolbarIconButton("Copy Chats", systemImage: "doc.on.doc", problem: model.selectedCopyChatsProblem) {
+            ToolbarIconButton("Copy chats", systemImage: "doc.on.doc", problem: model.selectedCopyChatsProblem) {
                 app.present(.copyAccountChats(from: model.selectedAccount))
             }
             ToolbarIconButton("Refresh", systemImage: "arrow.clockwise") { model.loadAll() }
@@ -478,18 +478,18 @@ struct ProfileCard: View {
             }
             Spacer(minLength: 0)
             let adding = model.addAccountsProblem(profile)
-            Button("Add Accounts…") { app.present(.editSyncProfile(name: profile.name, adding: true)) }
+            Button("Add accounts…") { app.present(.editSyncProfile(name: profile.name, adding: true)) }
                 .secondaryActionStyle()
                 .disabled(adding != nil)
                 .help(adding ?? "Let more accounts share their chats, scheduled tasks and environments with \(profile.name)")
             Menu("More") {
-                Button("Sync Now…") { app.present(.syncNow(profile: profile.name)) }
+                Button("Sync now…") { app.present(.syncNow(profile: profile.name)) }
                 let decide = model.decideProblem(profile.name)
                 Button(MenuTitle.make("Decide…", unavailable: decide)) { app.present(.decideSync(profile: profile.name)) }
                     .disabled(decide != nil)
                 Divider()
-                Button("Choose Accounts Again…") { app.present(.editSyncProfile(name: profile.name, adding: false)) }
-                Button("Remove Profile…", role: .destructive) {
+                Button("Choose accounts again…") { app.present(.editSyncProfile(name: profile.name, adding: false)) }
+                Button("Remove profile…", role: .destructive) {
                     app.present(.removeFromSyncProfile(name: profile.name, member: nil))
                 }
             }
@@ -517,7 +517,7 @@ struct MemberChip: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "person.crop.circle")
-                .foregroundStyle(member.signedIn ? Theme.teal : .secondary)
+                .foregroundStyle(member.signedIn ? Theme.accent : .secondary)
                 .accessibilityHidden(true)
             Text(label)
                 .lineLimit(1)

@@ -64,13 +64,13 @@ struct SyncNowToolbarButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button("Sync Now", systemImage: "arrow.triangle.2.circlepath", action: action)
+        Button("Sync now", systemImage: "arrow.triangle.2.circlepath", action: action)
             .labelStyle(.iconOnly)
             .buttonBorderShape(.circle)
             .primaryActionStyle()
             .disabled(problem != nil)
-            .help(problem ?? "Sync Now")
-            .accessibilityLabel("Sync Now")
+            .help(problem ?? "Sync now")
+            .accessibilityLabel("Sync now")
             .accessibilityHint(problem ?? "")
     }
 }

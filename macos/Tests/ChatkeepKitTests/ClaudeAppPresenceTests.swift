@@ -77,7 +77,7 @@ struct ClaudeAppColumnTests {
     }
 }
 
-@Suite("To Do in Claude and the open account")
+@Suite("To do in Claude and the open account")
 struct TodoOpenAccountTests {
     @Test("The open account's card says Open in the Claude app now, the others say to switch")
     func chipPerAccount() {

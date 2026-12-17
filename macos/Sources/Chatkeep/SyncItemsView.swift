@@ -132,7 +132,7 @@ struct SyncItemsView: View {
             }
         } else if profiles.isEmpty {
             ContentUnavailableView {
-                Label("No Sync Profile", systemImage: part.symbol)
+                Label("No sync profile", systemImage: part.symbol)
             } description: {
                 Text("\(part.capitalizedPlural) sync between the accounts of a profile. Make a profile on the Accounts page first.")
             } actions: {
@@ -155,7 +155,7 @@ struct SyncItemsView: View {
 
     private var nothingToShow: some View {
         ContentUnavailableView(
-            "No \(part.screenTitle) to Show",
+            "No \(part.plural) to show",
             systemImage: part.symbol,
             description: Text("They show again once the list can be read.")
         )
@@ -173,7 +173,7 @@ struct SyncItemsView: View {
             if part == .environments {
                 ToolbarIconButton("Compare", systemImage: "rectangle.split.2x1", problem: compareProblem) { compare() }
                 ToolbarIconButton(
-                    "Restore Backup",
+                    "Restore backup",
                     systemImage: "clock.arrow.circlepath",
                     problem: EnvironmentRestoreAvailability.problem(app: app.accounts.list.value?.app)
                 ) {
@@ -299,7 +299,7 @@ struct SyncItemsTable: View {
             }
             .width(min: 90, ideal: 140)
             accountColumns
-            TableColumn("Last Change") { row in
+            TableColumn("Last change") { row in
                 if let changed = row.item.changedAt {
                     Text(Format.relative(changed)).foregroundStyle(.secondary).help(Format.date(changed))
                 }
@@ -313,7 +313,7 @@ struct SyncItemsTable: View {
 
     private var tasks: some View {
         Table(of: SyncItemRow.self, selection: selection) {
-            TableColumn("Scheduled Task") { row in
+            TableColumn("Scheduled task") { row in
                 Text(row.item.name).lineLimit(1).help(row.item.title ?? row.item.key)
             }
             .width(min: 160, ideal: 240)
@@ -332,7 +332,7 @@ struct SyncItemsTable: View {
             }
             .width(44)
             accountColumns
-            TableColumn("Last Run") { row in
+            TableColumn("Last run") { row in
                 if let run = row.item.lastRun {
                     Text(Format.date(run)).foregroundStyle(.secondary)
                 }
@@ -365,7 +365,7 @@ struct SyncItemsTable: View {
             }
             .width(min: 160, ideal: 280)
             accountColumns
-            TableColumn("Last Used") { row in
+            TableColumn("Last used") { row in
                 if let used = row.item.environment?.lastUsed {
                     Text(Format.date(used)).foregroundStyle(.secondary)
                 }
@@ -514,7 +514,7 @@ struct SyncItemBanners: View {
             BannerStack {
                 ForEach(unread, id: \.self) { notice in
                     NoticeBanner(kind: .error, title: notice.title, text: notice.text) {
-                        Button("Try Again") { model.reload(with: app.accounts) }
+                        Button("Try again") { model.reload(with: app.accounts) }
                             .secondaryActionStyle()
                     }
                 }

@@ -100,12 +100,12 @@ struct ToolbarAndRestoreTests {
 
     @Test func theFilterShowsItsChoiceOnlyWhenItIsNotAll() {
         #expect(SyncItemFilter.all.shownText == nil)
-        #expect(SyncItemFilter.toDecide.shownText == "To Decide")
+        #expect(SyncItemFilter.toDecide.shownText == "To decide")
         #expect(SyncItemFilter.waiting.shownText == "Waiting")
         #expect(ActivityFilter.all.shownText == nil)
         #expect(ActivityFilter.part(.connectors).shownText == "Connectors")
-        #expect(ActivityFilter.part(.tasks).shownText == "Scheduled Tasks")
-        #expect(ActivityFilter.allCases.map(\.title) == ["All", "Chats", "Scheduled Tasks", "Environments", "Connectors", "Plugins"])
+        #expect(ActivityFilter.part(.tasks).shownText == "Scheduled tasks")
+        #expect(ActivityFilter.allCases.map(\.title) == ["All", "Chats", "Scheduled tasks", "Environments", "Connectors", "Plugins"])
         // VoiceOver and the tooltip always name the choice, All too.
         #expect(SyncItemFilter.all.spoken == "Show: All")
         #expect(ActivityFilter.part(.plugins).spoken == "Show: Plugins")

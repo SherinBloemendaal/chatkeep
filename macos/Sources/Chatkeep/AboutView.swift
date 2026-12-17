@@ -58,7 +58,7 @@ struct AboutView: View {
                             HStack {
                                 Text(updater.lastCheck.map { Format.relative($0) } ?? "Never")
                                     .foregroundStyle(.secondary)
-                                Button("Check Now") { updater.checkForUpdates() }
+                                Button("Check now") { updater.checkForUpdates() }
                                     .disabled(!updater.canCheckForUpdates)
                             }
                         }

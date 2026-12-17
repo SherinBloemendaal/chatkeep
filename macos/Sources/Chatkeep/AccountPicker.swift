@@ -30,7 +30,7 @@ struct AccountPicker: View {
                 HelpTip(text: help)
                 Spacer()
                 let problem = AccountPicking.selectAllProblem(shown, picked: picked, search: search)
-                Button("Select All") { picked = AccountPicking.selectingAll(shown, in: picked) }
+                Button("Select all") { picked = AccountPicking.selectingAll(shown, in: picked) }
                     .buttonStyle(.borderless)
                     .disabled(problem != nil)
                     .help(problem ?? (search.trimmedOrNil == nil ? "Select every account" : "Select every account the search shows"))
@@ -47,7 +47,7 @@ struct AccountPicker: View {
                 .textFieldStyle(.plain)
                 .labelsHidden()
             if !search.isEmpty {
-                Button("Clear the Search", systemImage: "xmark.circle.fill") { search = "" }
+                Button("Clear the search", systemImage: "xmark.circle.fill") { search = "" }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)

@@ -19,7 +19,7 @@ struct ChatkeepApp: App {
         .defaultSize(width: 1240, height: 780)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { appDelegate.updater.checkForUpdates() }
+                Button("Check for updates…") { appDelegate.updater.checkForUpdates() }
                     .disabled(!appDelegate.updater.canCheckForUpdates)
             }
             if case .success(let app) = appDelegate.setup {

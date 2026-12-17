@@ -56,7 +56,7 @@ struct ProjectsView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(min: 60, ideal: 72, max: 96)
-            TableColumn("Last Active", value: \.lastActiveOrNever) { project in
+            TableColumn("Last active", value: \.lastActiveOrNever) { project in
                 Text(project.lastActive.map { Format.relative($0) } ?? "No chats")
                     .foregroundStyle(project.lastActive == nil ? .tertiary : .secondary)
                     .lineLimit(1)
@@ -89,7 +89,7 @@ struct ProjectsView: View {
             LoadingView(text: "Reading projects…") { model.stop() }
         } else if !model.isLoading, model.allProjects.isEmpty, model.error == nil {
             ContentUnavailableView(
-                model.filter == .unsaved ? "No Unsaved Windows" : "No Projects",
+                model.filter == .unsaved ? "No unsaved windows" : "No projects",
                 systemImage: "folder",
                 description: Text(model.filter == .unsaved
                     ? "Cursor has no chats in windows that were never saved to a folder."
@@ -125,21 +125,21 @@ struct ProjectsView: View {
             // The tool to show, behind one icon like the filter of the other screens.
             ToolbarFilterMenu(selection: $model.filter)
             Menu {
-                Button("Read Fresh", systemImage: "arrow.clockwise.circle") { model.load(fresh: true) }
+                Button("Read fresh", systemImage: "arrow.clockwise.circle") { model.load(fresh: true) }
                     .help("Read every chat from Cursor and Claude Code again instead of from the index")
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
             } primaryAction: {
                 model.load()
             }
-            .help("Read the projects again (⌘R). Hold the menu for Read Fresh.")
+            .help("Read the projects again (⌘R). Hold the menu for Read fresh.")
             Menu {
                 if let project = model.selectedProject {
                     ProjectActions(project: project)
                     Divider()
                 }
-                Button("Rewrite Paths…", systemImage: "character.cursor.ibeam") { app.present(.move(nil)) }
-                Button("Import Archive…", systemImage: "square.and.arrow.down") { app.present(.importArchive(file: nil)) }
+                Button("Rewrite paths…", systemImage: "character.cursor.ibeam") { app.present(.move(nil)) }
+                Button("Import archive…", systemImage: "square.and.arrow.down") { app.present(.importArchive(file: nil)) }
             } label: {
                 Label("Actions", systemImage: "ellipsis.circle")
             }
@@ -178,7 +178,7 @@ struct ProjectNameCell: View {
     private var help: String {
         let place = project.path ?? project.name
         guard project.destinationMissing else { return place }
-        return "\(place)\n\n⚠︎ This folder no longer exists. Use Move Chats to point its chats at where the folder is now."
+        return "\(place)\n\n⚠︎ This folder no longer exists. Use Move chats to point its chats at where the folder is now."
     }
 }
 
@@ -192,13 +192,13 @@ struct ProjectActions: View {
             changes
         }
         if let path = project.path {
-            Button("Show Folder in Finder", systemImage: "folder") { Reveal.inFinder(path) }
+            Button("Show folder in Finder", systemImage: "folder") { Reveal.inFinder(path) }
         }
-        Button("Show Chat Storage in Finder", systemImage: "externaldrive") { Reveal.inFinder(project.storageDir) }
-        Button("Copy Path", systemImage: "doc.on.clipboard") { Reveal.copy(project.path ?? project.projectID) }
+        Button("Show chat storage in Finder", systemImage: "externaldrive") { Reveal.inFinder(project.storageDir) }
+        Button("Copy path", systemImage: "doc.on.clipboard") { Reveal.copy(project.path ?? project.projectID) }
         if project.tool.isKnown {
             Divider()
-            Button("Remove Chats…", systemImage: "trash", role: .destructive) { app.present(.remove(project)) }
+            Button("Remove chats…", systemImage: "trash", role: .destructive) { app.present(.remove(project)) }
         }
     }
 
@@ -206,12 +206,12 @@ struct ProjectActions: View {
     @ViewBuilder
     private var changes: some View {
         if project.isUnsaved {
-            Button("Save to Folder…", systemImage: "folder.badge.plus") { app.present(.saveUnsaved(project)) }
+            Button("Save to folder…", systemImage: "folder.badge.plus") { app.present(.saveUnsaved(project)) }
         }
-        Button("Move Chats…", systemImage: "arrow.right.doc.on.clipboard") { app.present(.move(project)) }
-        Button("Copy Chats…", systemImage: "doc.on.doc") { app.present(.copy(project)) }
+        Button("Move chats…", systemImage: "arrow.right.doc.on.clipboard") { app.present(.move(project)) }
+        Button("Copy chats…", systemImage: "doc.on.doc") { app.present(.copy(project)) }
         Button("Split…", systemImage: "arrow.triangle.branch") { app.present(.split(project)) }
-        Button("Combine Into This Project…", systemImage: "arrow.triangle.merge") { app.present(.combine(into: project)) }
+        Button("Combine into this project…", systemImage: "arrow.triangle.merge") { app.present(.combine(into: project)) }
         Button("Export…", systemImage: "square.and.arrow.up") { app.present(.export(project)) }
         if project.tool == .cursor, !project.isUnsaved {
             Button("Repair…", systemImage: "wrench.adjustable") { app.present(.reindex(project)) }
@@ -235,7 +235,7 @@ struct ProjectDetailPane: View {
             }
         } else {
             ContentUnavailableView(
-                "No Project Selected",
+                "No project selected",
                 systemImage: "bubble.left.and.bubble.right",
                 description: Text("Select a project to see its chats. Drop a folder on a project to move or copy its chats there.")
             )
@@ -274,7 +274,7 @@ struct ProjectHeader: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if project.destinationMissing {
-                Label("The project folder is gone. Use Move Chats to point them at its new place.", systemImage: "exclamationmark.triangle.fill")
+                Label("The project folder is gone. Use Move chats to point them at its new place.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -292,7 +292,7 @@ struct ProjectHeader: View {
             GlassGroup {
                 HStack(spacing: 8) {
                     if project.isUnsaved {
-                        Button("Save to Folder…") { app.present(.saveUnsaved(project)) }
+                        Button("Save to folder…") { app.present(.saveUnsaved(project)) }
                             .primaryActionStyle()
                     }
                     Button("Move…") { app.present(.move(project)) }
@@ -383,13 +383,13 @@ struct ChatList: View {
         }
         .contextMenu(forSelectionType: Chat.ID.self) { ids in
             if let id = ids.first, let chat = chats.first(where: { $0.id == id }) {
-                Button("Copy Chat ID") { Reveal.copy(chat.id) }
+                Button("Copy chat ID") { Reveal.copy(chat.id) }
                 if let transcript = chat.transcript {
-                    Button("Show Transcript in Finder") { Reveal.inFinder(transcript) }
+                    Button("Show transcript in Finder") { Reveal.inFinder(transcript) }
                 }
                 if project.tool.isKnown {
                     Divider()
-                    Button("Remove Chat…", role: .destructive) { app.present(.remove(project, chat: chat)) }
+                    Button("Remove chat…", role: .destructive) { app.present(.remove(project, chat: chat)) }
                 }
             }
         }
@@ -400,7 +400,7 @@ struct ChatList: View {
             } else if let error = model.detail.error {
                 ErrorBanner(error: error).padding()
             } else if !model.detail.isLoading, chats.isEmpty {
-                ContentUnavailableView("No Chats", systemImage: "bubble.left", description: Text("This project has no chats left."))
+                ContentUnavailableView("No chats", systemImage: "bubble.left", description: Text("This project has no chats left."))
             }
         }
         .tableSection()

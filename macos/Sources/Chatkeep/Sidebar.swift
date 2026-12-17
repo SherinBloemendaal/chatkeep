@@ -2,8 +2,8 @@ import ChatkeepKit
 import SwiftUI
 
 /// The sidebar: the screens of `Screen`, in their groups, with a count where something waits.
-/// It is the split view's own sidebar, which floats as glass over the window on macOS 26; no
-/// divider is drawn between it and the content.
+/// It is the split view's own sidebar with the system's list, selection and fold button; the app
+/// draws no background, material or divider of its own for it.
 ///
 /// Activity and Maintenance are pinned under the list, so the list's own arrow keys never reach
 /// them. The sidebar's own key handling (`Screen.arrowKey(from:below:)`) moves across that edge
@@ -82,31 +82,42 @@ struct SidebarRow: View {
     }
 }
 
-/// A row pinned under the list. It is a button that looks like a list row, selected or not.
+/// A row pinned under the list. It is a button that looks like a list row: selected, it takes
+/// the system's own selection colours, which follow the accent colour and turn grey while the
+/// window is not the key window.
 struct PinnedSidebarRow: View {
     let screen: Screen
     let badge: SidebarBadge?
     let isSelected: Bool
     let select: () -> Void
+    @Environment(\.controlActiveState) private var activeState
+
+    /// Whether the row shows the emphasized selection: selected, in the key window.
+    private var isEmphasized: Bool { isSelected && activeState == .key }
 
     var body: some View {
         Button(action: select) {
             HStack(spacing: 6) {
                 Label(screen.title, systemImage: screen.systemImage)
-                    .labelStyle(SidebarLabelStyle(isSelected: isSelected))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .labelStyle(SidebarLabelStyle(isSelected: isEmphasized))
+                    .foregroundStyle(isEmphasized ? AnyShapeStyle(Color(nsColor: .alternateSelectedControlTextColor)) : AnyShapeStyle(.primary))
                 Spacer(minLength: 4)
                 if let badge {
-                    SidebarBadgeView(badge: badge, isSelected: isSelected)
+                    SidebarBadgeView(badge: badge, isSelected: isEmphasized)
                 }
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
             .contentShape(Rectangle())
-            .background(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
+            .background(selection, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private var selection: Color {
+        guard isSelected else { return .clear }
+        return Color(nsColor: isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor)
     }
 }
 

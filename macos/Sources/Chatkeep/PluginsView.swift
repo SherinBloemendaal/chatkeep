@@ -12,7 +12,7 @@ struct PluginsView: View {
 
     Local means installed in Claude Code on this Mac. That works under every account in Claude Code and in the Code tab of the Claude app. Chat and Cowork keep using the plugins of the account.
 
-    Make Local installs a plugin there. What has to change in an account itself is listed under To Do in Claude.
+    Make Local installs a plugin there. What has to change in an account itself is listed under To do in Claude.
     """
 
     var body: some View {
@@ -53,7 +53,7 @@ struct PluginsView: View {
             LoadingView(text: "Reading plugins…")
         } else if model.pluginList.hasLoaded, model.plugins.isEmpty {
             ContentUnavailableView(
-                "No Plugins",
+                "No plugins",
                 systemImage: "puzzlepiece.extension",
                 description: Text("No account has a plugin the Claude app saved on this Mac, and Claude Code has none installed.")
             )
@@ -103,7 +103,7 @@ struct PluginsView: View {
                 AccountTallyCell(tally: AccountTally(entries(of: plugin)))
             }
             .width(min: 150, ideal: 220)
-            TableColumn("Local on This Mac") { plugin in
+            TableColumn("Local on this Mac") { plugin in
                 LocalPluginCell(plugin: plugin)
             }
             .width(min: 120, ideal: 150)
@@ -113,13 +113,13 @@ struct PluginsView: View {
                 let make = model.makeLocalProblem(for: plugin)
                 let remove = model.removeLocalProblem(for: plugin)
                 let copy = ConnectorsModel.copyAddressProblem(for: plugin)
-                Button(MenuTitle.make("Make Local…", unavailable: make)) { app.present(.makePluginLocal(plugin)) }
+                Button(MenuTitle.make("Make local…", unavailable: make)) { app.present(.makePluginLocal(plugin)) }
                     .disabled(make != nil)
-                Button(MenuTitle.make("Remove Local…", unavailable: remove)) { app.present(.removeLocalPlugin(plugin)) }
+                Button(MenuTitle.make("Remove local…", unavailable: remove)) { app.present(.removeLocalPlugin(plugin)) }
                     .disabled(remove != nil)
                 Divider()
-                Button("Copy Name") { Reveal.copy(plugin.title) }
-                Button(MenuTitle.make("Copy Marketplace Address", unavailable: copy)) {
+                Button("Copy name") { Reveal.copy(plugin.title) }
+                Button(MenuTitle.make("Copy marketplace address", unavailable: copy)) {
                     if let url = plugin.upstreamUrl { Reveal.copy(url) }
                 }
                 .disabled(copy != nil)
@@ -131,17 +131,17 @@ struct PluginsView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             ToolbarIconButton(
-                "Make Local",
+                "Make local",
                 systemImage: "arrow.down.to.line",
                 problem: model.makeLocalToolbarProblem(on: .plugins)
             ) {
                 model.makeLocal(on: .plugins, in: app)
             }
-            ToolbarIconButton("Remove Local", systemImage: "trash", problem: model.removeLocalProblem(on: .plugins)) {
+            ToolbarIconButton("Remove local", systemImage: "trash", problem: model.removeLocalProblem(on: .plugins)) {
                 model.removeLocal(on: .plugins, in: app)
             }
             ToolbarIconButton(
-                "Copy Marketplace Address",
+                "Copy marketplace address",
                 systemImage: "doc.on.doc",
                 problem: model.copyAddressProblem(on: .plugins)
             ) {

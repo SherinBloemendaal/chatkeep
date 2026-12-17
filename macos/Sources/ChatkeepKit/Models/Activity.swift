@@ -10,11 +10,11 @@ public enum ActivityPart: String, Sendable, Hashable, CaseIterable, Identifiable
 
     public var id: Self { self }
 
-    /// The part as the sidebar and the filter name it: `Scheduled Tasks`.
+    /// The part as the sidebar and the filter name it: `Scheduled tasks`.
     public var title: String {
         switch self {
         case .chats: "Chats"
-        case .tasks: "Scheduled Tasks"
+        case .tasks: "Scheduled tasks"
         case .environments: "Environments"
         case .connectors: "Connectors"
         case .plugins: "Plugins"
@@ -90,12 +90,12 @@ public enum ActivityFilter: Sendable, Hashable, CaseIterable, Identifiable {
     /// What an empty list says.
     public var emptyTitle: String {
         switch self {
-        case .all: "No Activity Yet"
-        case .part(.chats): "No Chat Activity"
-        case .part(.tasks): "No Scheduled Task Activity"
-        case .part(.environments): "No Environment Activity"
-        case .part(.connectors): "No Connector Activity"
-        case .part(.plugins): "No Plugin Activity"
+        case .all: "No activity yet"
+        case .part(.chats): "No chat activity"
+        case .part(.tasks): "No scheduled task activity"
+        case .part(.environments): "No environment activity"
+        case .part(.connectors): "No connector activity"
+        case .part(.plugins): "No plugin activity"
         }
     }
 

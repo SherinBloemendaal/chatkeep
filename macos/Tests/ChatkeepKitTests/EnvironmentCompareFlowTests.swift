@@ -371,7 +371,7 @@ struct EnvironmentCompareFlowTests {
         #expect(compare.flow.isFinished)
     }
 
-    /// Keep Them Apart changes only what Chatkeep records, so it runs at once; it is the only
+    /// Keep them apart changes only what Chatkeep records, so it runs at once; it is the only
     /// command a flow runs without a preview.
     @Test func keepingApartIsTheOnlyChoiceThatRunsWithoutAPreview() async throws {
         let tool = try DecideTool()

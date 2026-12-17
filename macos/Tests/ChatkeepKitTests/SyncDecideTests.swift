@@ -71,14 +71,14 @@ struct SyncDecideTests {
     @Test func theTitleNamesTheKindAndTheProfile() throws {
         let everything = try pending().profiles[0]
         let chats = everything.chats
-        #expect(DecideScope.part(.chats).title(chats, conflicts: [], profile: "everything") == "Deleted Chats in everything")
-        #expect(DecideScope.part(.tasks).title(chats, conflicts: [], profile: "everything") == "Deleted Scheduled Tasks in everything")
+        #expect(DecideScope.part(.chats).title(chats, conflicts: [], profile: "everything") == "Deleted chats in everything")
+        #expect(DecideScope.part(.tasks).title(chats, conflicts: [], profile: "everything") == "Deleted scheduled tasks in everything")
         #expect(DecideScope.part(.environments).title(chats, conflicts: everything.conflicts, profile: "everything")
-            == "Deleted Environments in everything")
+            == "Deleted environments in everything")
         // The whole profile keeps the mixed title.
-        #expect(DecideScope.everything.title(chats, conflicts: everything.conflicts, profile: "everything") == "Deleted Items in everything")
+        #expect(DecideScope.everything.title(chats, conflicts: everything.conflicts, profile: "everything") == "Deleted items in everything")
         #expect(DecideScope.everything.title([item(.chat, "c"), item(.task, "task:t")], conflicts: [], profile: "work")
-            == "Deleted Chats and Tasks in work")
+            == "Deleted chats and tasks in work")
 
         #expect(DecideScope.part(.chats).nothingChosenReason == "Choose for at least one chat first.")
         #expect(DecideScope.part(.tasks).nothingChosenReason == "Choose for at least one scheduled task first.")
@@ -151,10 +151,10 @@ struct SyncDecideTests {
         #expect(choices.footer(items) == "0 of 3 chosen, 1 waits")
         #expect(choices.applyLabel(items) == "Apply")
         choices.set(.remove, for: items[0])
-        #expect(choices.applyLabel(items) == "Apply 1 Decision")
+        #expect(choices.applyLabel(items) == "Apply 1 decision")
         choices.set(.keep, for: items[1])
         #expect(choices.footer(items) == "2 of 3 chosen, 1 waits")
-        #expect(choices.applyLabel(items) == "Apply 2 Decisions")
+        #expect(choices.applyLabel(items) == "Apply 2 decisions")
         // A waiting item that is chosen no longer waits.
         choices.set(.keep, for: items[2])
         #expect(choices.footer(items) == "3 of 3 chosen")
@@ -163,8 +163,8 @@ struct SyncDecideTests {
 
         #expect(DeleteChoices.applyingText(1) == "Applying 1 decision\u{2026}")
         #expect(DeleteChoices.applyingText(2) == "Applying 2 decisions\u{2026}")
-        #expect(DeleteChoices.appliedTitle(1) == "1 Decision Applied")
-        #expect(DeleteChoices.appliedTitle(4) == "4 Decisions Applied")
+        #expect(DeleteChoices.appliedTitle(1) == "1 decision applied")
+        #expect(DeleteChoices.appliedTitle(4) == "4 decisions applied")
     }
 
     @Test func theDecideCommandFollowsTheChoices() throws {
@@ -200,7 +200,7 @@ struct SyncDecideTests {
         ])
 
         // The compare dialog: Use This Version names the picked version by an account that holds
-        // it; Keep Them Apart names the environment only.
+        // it; Keep them apart names the environment only.
         let infra = try #require(everything.conflicts.first)
         let use = ConflictDecision.use(account: try #require(infra.versions[1].accounts.first))
         #expect(CLI.decideSync("everything", decisions: [:], conflicts: [infra.key: use]).command(.apply).argv
@@ -221,13 +221,13 @@ struct SyncDecideTests {
         let sandbox = try #require(profiles[1].conflicts.first)
         #expect(sandbox.waits)
         #expect(sandbox.useProblem(picked: 0)
-            == "Environments change only while the Claude app is quit. Quit it and choose again. Keep Them Apart works now.")
-        #expect(sandbox.keepApartTitle == "Keep Them Apart")
+            == "Environments change only while the Claude app is quit. Quit it and choose again. Keep them apart works now.")
+        #expect(sandbox.keepApartTitle == "Keep them apart")
 
         let one = conflict(versions: [[work]], waits: true)
-        #expect(one.keepApartTitle == "Keep It Out of Those Accounts")
+        #expect(one.keepApartTitle == "Keep it out of those accounts")
         #expect(one.useProblem(picked: 0)
-            == "Environments change only while the Claude app is quit. Quit it and choose again. Keep It Out of Those Accounts works now.")
+            == "Environments change only while the Claude app is quit. Quit it and choose again. Keep it out of those accounts works now.")
         #expect(conflict(versions: [[work]]).useProblem(picked: 0) == nil)
     }
 
@@ -296,7 +296,7 @@ struct SyncDecideTests {
         #expect(DecideOutcome.detail([(mail, .remove), (backup, .remove)], profile: "everything")
             == "They no longer run in any account of everything.")
         #expect(DecideOutcome.detail([(infra, .restore)], profile: "everything")
-            == "A backup from before this change is kept. Restore Backup puts it back.")
+            == "A backup from before this change is kept. Restore backup puts it back.")
         #expect(DecideOutcome.detail([(backup, .keep)], profile: "everything") == "You are not asked about it again.")
         #expect(DecideOutcome.detail([(mail, .keep), (backup, .keep)], profile: "everything") == "You are not asked about them again.")
     }

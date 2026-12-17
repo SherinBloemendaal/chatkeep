@@ -67,9 +67,9 @@ struct QueueView: View {
         .contextMenu(forSelectionType: QueueEntry.ID.self) { ids in
             let picked = model.entries.filter { ids.contains($0.id) }
             if picked.contains(where: \.canRetry) {
-                Button("Try Again…") { app.present(.retryQueue(picked.filter(\.canRetry).map(\.id))) }
+                Button("Try again…") { app.present(.retryQueue(picked.filter(\.canRetry).map(\.id))) }
             }
-            Button("Copy Command") { Reveal.copy(picked.map(\.command).joined(separator: "\n")) }
+            Button("Copy command") { Reveal.copy(picked.map(\.command).joined(separator: "\n")) }
             Divider()
             Button("Remove…", role: .destructive) { app.present(.removeFromQueue(picked.map(\.id))) }
         }
@@ -79,7 +79,7 @@ struct QueueView: View {
                 LoadingView(text: "Reading the queue…")
             } else if model.list.hasLoaded, model.entries.isEmpty {
                 ContentUnavailableView(
-                    "The Queue Is Empty",
+                    "The queue is empty",
                     systemImage: "tray",
                     description: Text("When a change cannot run because Cursor or Claude Code is open, you can add it here and run it later.")
                 )
@@ -109,13 +109,13 @@ struct QueueView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Refresh", systemImage: "arrow.clockwise") { model.load() }
                     .help("Read the queue again")
-                Button("Run Queue", systemImage: "play.fill") { app.present(.runQueue) }
+                Button("Run queue", systemImage: "play.fill") { app.present(.runQueue) }
                     .disabled(model.pendingCount == 0)
                     .help("Run every waiting change, once Cursor and Claude Code are closed")
             }
             ToolbarGap()
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Try Again", systemImage: "arrow.uturn.forward") {
+                Button("Try again", systemImage: "arrow.uturn.forward") {
                     let picked = model.selectedEntries.filter(\.canRetry).map(\.id)
                     app.present(.retryQueue(picked))
                 }
@@ -140,14 +140,14 @@ struct QueueView: View {
     /// A section under the list with what waits and the button that runs it.
     private var runBar: some View {
         HStack(spacing: 12) {
-            Image(systemName: "tray.full.fill").foregroundStyle(Theme.teal)
+            Image(systemName: "tray.full.fill").foregroundStyle(Theme.accent)
             Text(model.pendingCount == 1 ? "1 change waits to run" : "\(model.pendingCount) changes wait to run")
                 .fontWeight(.medium)
             Text("Close Cursor and Claude Code first.")
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            Button("Run Queue…", systemImage: "play.fill") { app.present(.runQueue) }
+            Button("Run queue…", systemImage: "play.fill") { app.present(.runQueue) }
                 .primaryActionStyle()
         }
         .padding(.horizontal, 14)
@@ -176,7 +176,7 @@ struct QueueView: View {
 
     static func color(_ status: QueueEntry.Status) -> Color {
         switch status {
-        case .pending: Theme.teal
+        case .pending: Theme.accent
         case .running: .blue
         case .failed: Theme.failure
         case .skipped: Theme.warning
@@ -228,7 +228,7 @@ struct QueueEntryDetails: View {
             .groundBackground()
         } else {
             ContentUnavailableView(
-                entries.isEmpty ? "No Entry Selected" : "\(entries.count) Entries Selected",
+                entries.isEmpty ? "No entry selected" : "\(entries.count) entries selected",
                 systemImage: "tray"
             )
         }

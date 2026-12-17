@@ -2,7 +2,7 @@ import AppKit
 import ChatkeepKit
 import SwiftUI
 
-/// What the Connectors, Plugins and To Do in Claude screens read. They share it: the to-do list
+/// What the Connectors, Plugins and To do in Claude screens read. They share it: the to-do list
 /// is worked out from the same accounts, and the sidebar counts its steps.
 @Observable
 final class ConnectorsModel {
@@ -223,26 +223,26 @@ struct ConnectorsMenu: Commands {
             let remove = model.removeLocalProblem(on: screen)
             let name = model.copyNameProblem(on: screen)
             let address = model.copyAddressProblem(on: screen)
-            Button(MenuTitle.make("Make Local…", unavailable: make)) { model.makeLocal(on: screen, in: app) }
+            Button(MenuTitle.make("Make local…", unavailable: make)) { model.makeLocal(on: screen, in: app) }
                 .disabled(make != nil)
-            Button(MenuTitle.make("Remove Local…", unavailable: remove)) { model.removeLocal(on: screen, in: app) }
+            Button(MenuTitle.make("Remove local…", unavailable: remove)) { model.removeLocal(on: screen, in: app) }
                 .disabled(remove != nil)
             Divider()
-            Button(MenuTitle.make("Copy Name", unavailable: name)) {
+            Button(MenuTitle.make("Copy name", unavailable: name)) {
                 if let name = model.selectedName(on: screen) { Reveal.copy(name) }
             }
             .disabled(name != nil)
-            Button(MenuTitle.make(screen == .plugins ? "Copy Marketplace Address" : "Copy Address", unavailable: address)) {
+            Button(MenuTitle.make(screen == .plugins ? "Copy marketplace address" : "Copy address", unavailable: address)) {
                 if let address = model.selectedAddress(on: screen) { Reveal.copy(address) }
             }
             .disabled(address != nil)
             Divider()
-            Button("Show To Do in Claude") { app.screen = .todo }
+            Button("Show To do in Claude") { app.screen = .todo }
             Divider()
-            Button("Open Connector Settings in Browser") { NSWorkspace.shared.open(ClaudeSettingsPage.connectors.webURL) }
-            Button("Open Plugin Settings in Browser") { NSWorkspace.shared.open(ClaudeSettingsPage.plugins.webURL) }
-            Button("Open Connector Settings in Claude") { NSWorkspace.shared.open(ClaudeSettingsPage.connectors.appURL) }
-            Button("Open Plugin Settings in Claude") { NSWorkspace.shared.open(ClaudeSettingsPage.plugins.appURL) }
+            Button("Open connector settings in browser") { NSWorkspace.shared.open(ClaudeSettingsPage.connectors.webURL) }
+            Button("Open plugin settings in browser") { NSWorkspace.shared.open(ClaudeSettingsPage.plugins.webURL) }
+            Button("Open connector settings in Claude") { NSWorkspace.shared.open(ClaudeSettingsPage.connectors.appURL) }
+            Button("Open plugin settings in Claude") { NSWorkspace.shared.open(ClaudeSettingsPage.plugins.appURL) }
         }
     }
 }
@@ -268,7 +268,7 @@ struct LocalBanners: View {
                 title: "The claude command was not found",
                 text: "Install Claude Code, or open the Code tab of the Claude app once. Until then nothing can be made local."
             ) {
-                Button("Try Again") { model.loadAll() }
+                Button("Try again") { model.loadAll() }
                     .secondaryActionStyle()
             }
         }
@@ -277,10 +277,10 @@ struct LocalBanners: View {
                 kind: .wait,
                 title: count == 1 ? "1 \(singular) is not in every account" : "\(count) \(noun) are not in every account",
                 text: noun == "plugins"
-                    ? "Install one in Claude Code and every account on this Mac can use it there. To add it to an account itself, follow To Do in Claude."
-                    : "Make one local and every account on this Mac can use it in Claude Code. To add it to an account itself, follow To Do in Claude."
+                    ? "Install one in Claude Code and every account on this Mac can use it there. To add it to an account itself, follow To do in Claude."
+                    : "Make one local and every account on this Mac can use it in Claude Code. To add it to an account itself, follow To do in Claude."
             ) {
-                Button("Show To Do in Claude") { app.screen = .todo }
+                Button("Show To do in Claude") { app.screen = .todo }
                     .secondaryActionStyle()
             }
         } else if isSame {

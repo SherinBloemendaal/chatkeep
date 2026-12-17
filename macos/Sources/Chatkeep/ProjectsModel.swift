@@ -17,7 +17,7 @@ final class ProjectsModel {
             case .all: "All"
             case .cursor: "Cursor"
             case .claude: "Claude Code"
-            case .unsaved: "Unsaved Cursor Windows"
+            case .unsaved: "Unsaved Cursor windows"
             }
         }
 

@@ -31,12 +31,12 @@ struct ContentView: View {
             titleVisibility: .visible,
             presenting: app.dropChoice
         ) { choice in
-            Button("Move Chats There…") { app.present(.move(choice.project, to: choice.url)) }
-            Button("Copy Chats There…") { app.present(.copy(choice.project, to: choice.url)) }
+            Button("Move chats there…") { app.present(.move(choice.project, to: choice.url)) }
+            Button("Copy chats there…") { app.present(.copy(choice.project, to: choice.url)) }
             if choice.project.isUnsaved {
-                Button("Save Window to This Folder…") { app.present(.saveUnsaved(choice.project, to: choice.url)) }
+                Button("Save window to this folder…") { app.present(.saveUnsaved(choice.project, to: choice.url)) }
             }
-            Button("Combine Its Chats Into This Project…") {
+            Button("Combine its chats into this project…") {
                 app.present(.combine(into: choice.project, sources: [choice.url.path(percentEncoded: false)]))
             }
             Button("Cancel", role: .cancel) {}
@@ -87,7 +87,7 @@ struct MissingToolView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Chatkeep Cannot Start", systemImage: "exclamationmark.triangle")
+            Label("Chatkeep cannot start", systemImage: "exclamationmark.triangle")
         } description: {
             Text(error.message)
         } actions: {

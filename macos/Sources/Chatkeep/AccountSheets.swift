@@ -22,9 +22,9 @@ struct CopyAccountChatsSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Copy Chats to Another Account",
+            title: "Copy chats to another account",
             summary: "",
-            applyLabel: "Copy Chats",
+            applyLabel: "Copy chats",
             command: command,
             flow: flow,
             help: "Makes the chats one desktop app account lists show up for another account too. The chats stay where they are."
@@ -75,7 +75,7 @@ struct SyncNowSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Sync Now",
+            title: "Sync now",
             summary: "",
             applyLabel: "Sync",
             command: CLI.sync(profile: profile.trimmedOrNil),
@@ -144,9 +144,9 @@ struct SyncProfileSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: adding ? "Add Accounts to \(name)" : (existingName == nil ? "New Sync Profile" : "Choose Accounts for \(name)"),
+            title: adding ? "Add accounts to \(name)" : (existingName == nil ? "New sync profile" : "Choose accounts for \(name)"),
             summary: "",
-            applyLabel: adding ? "Add" : (existingName == nil ? "Create" : "Save Profile"),
+            applyLabel: adding ? "Add" : (existingName == nil ? "Create" : "Save profile"),
             command: command,
             flow: flow,
             help: adding
@@ -197,7 +197,7 @@ struct RemoveFromSyncProfileSheet: View {
     @Environment(AppModel.self) private var app
 
     private var title: String {
-        guard let member else { return "Remove the Profile \u{201C}\(profile)\u{201D}" }
+        guard let member else { return "Remove the profile \u{201C}\(profile)\u{201D}" }
         return "Remove \(app.accounts.label(for: member)) from \(profile)"
     }
 

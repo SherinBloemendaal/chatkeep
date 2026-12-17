@@ -13,9 +13,9 @@ struct PartScreenTests {
         #expect(Screen.Group.allCases.flatMap { Screen.screens(in: $0) } == Screen.allCases)
         #expect(Screen.Group.claudeDesktopApp.heading == "Claude Desktop App")
         #expect(Screen.Group.chats.heading == nil && Screen.Group.pinned.heading == nil)
-        #expect(Screen.todo.title == "To Do in Claude")
+        #expect(Screen.todo.title == "To do in Claude")
         #expect(Screen.accounts.title == "Accounts")
-        #expect([Screen.chats, .tasks, .environments].map(\.title) == ["Chats", "Scheduled Tasks", "Environments"])
+        #expect([Screen.chats, .tasks, .environments].map(\.title) == ["Chats", "Scheduled tasks", "Environments"])
     }
 
     /// Every screen has a shortcut: Command-1 to Command-9 for the first nine in sidebar order,
@@ -138,10 +138,10 @@ struct PartScreenTests {
         let plugins = try #require(try Fixture.decode("claude-plugins-todo", as: TodoList.self).data)
         let work = try #require(connectors.accounts.first { $0.label == "Work" })
         #expect(work.items.map(\.title) == ["Add connector \u{201C}Hooks\u{201D}", "Remove connector \u{201C}Tracker\u{201D}"])
-        #expect(work.items.map(\.copyAddressTitle) == ["Copy Address", "Copy Address"])
+        #expect(work.items.map(\.copyAddressTitle) == ["Copy address", "Copy address"])
         let install = try #require(plugins.accounts.flatMap(\.items).first)
         #expect(install.title == "Install plugin \u{201C}\(install.name)\u{201D}")
-        #expect(install.copyAddressTitle == "Copy Marketplace Address")
+        #expect(install.copyAddressTitle == "Copy marketplace address")
 
         var removal = install
         removal.action = .remove
@@ -201,10 +201,10 @@ struct PartScreenTests {
         #expect(titles(.part(.tasks)) == ["Daily mail round"])
         #expect(titles(.part(.environments)) == ["infra review"])
 
-        #expect(ActivityFilter.allCases.map(\.title) == ["All", "Chats", "Scheduled Tasks", "Environments", "Connectors", "Plugins"])
-        #expect(ActivityFilter.part(.plugins).emptyTitle == "No Plugin Activity")
+        #expect(ActivityFilter.allCases.map(\.title) == ["All", "Chats", "Scheduled tasks", "Environments", "Connectors", "Plugins"])
+        #expect(ActivityFilter.part(.plugins).emptyTitle == "No plugin activity")
         #expect(ActivityFilter.part(.plugins).emptyText == "Nothing was installed or removed yet.")
-        #expect(ActivityFilter.all.emptyTitle == "No Activity Yet")
+        #expect(ActivityFilter.all.emptyTitle == "No activity yet")
         #expect(ActivityPart.tasks.label == "Task")
     }
 

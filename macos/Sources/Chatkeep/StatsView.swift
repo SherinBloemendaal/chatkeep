@@ -32,14 +32,14 @@ struct StatsView: View {
             } else if let error = model.list.error, !model.list.hasLoaded {
                 VStack(spacing: 14) {
                     ErrorBanner(error: error)
-                    Button("Try Again") { model.load() }
+                    Button("Try again") { model.load() }
                         .primaryActionStyle()
                 }
                 .padding(40)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.list.hasLoaded, model.tools.isEmpty {
-                ContentUnavailableView("No Stats", systemImage: "chart.bar", description: Text("Neither Cursor nor Claude Code keeps chats on this Mac."))
+                ContentUnavailableView("No stats", systemImage: "chart.bar", description: Text("Neither Cursor nor Claude Code keeps chats on this Mac."))
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
@@ -75,7 +75,7 @@ struct StatsView: View {
                     Button("Stop", systemImage: "stop.fill") { model.list.stop() }
                 }
                 Menu {
-                    Button("Read Fresh", systemImage: "arrow.clockwise.circle") { model.load(fresh: true) }
+                    Button("Read fresh", systemImage: "arrow.clockwise.circle") { model.load(fresh: true) }
                         .help("Read every chat again instead of from the index. Slow.")
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
@@ -83,7 +83,7 @@ struct StatsView: View {
                     model.load()
                 }
                 .disabled(model.list.isLoading)
-                .help("Count again (⌘R). Hold the menu for Read Fresh.")
+                .help("Count again (⌘R). Hold the menu for Read fresh.")
             }
         }
         .task {
@@ -98,7 +98,7 @@ struct StatsView: View {
     }
 
     private func missing(_ tool: Tool) -> some View {
-        ContentUnavailableView("No \(tool.label) Chats", systemImage: Theme.symbol(for: tool), description: Text("\(tool.label) keeps no chats on this Mac."))
+        ContentUnavailableView("No \(tool.label) chats", systemImage: Theme.symbol(for: tool), description: Text("\(tool.label) keeps no chats on this Mac."))
     }
 }
 
@@ -112,7 +112,7 @@ struct ClaudeDashboard: View {
             StatCard(title: "Projects", value: Format.count(stats.projects), detail: stats.missing > 0 ? "\(stats.missing) with a missing folder" : nil, symbol: "folder")
             StatCard(title: "Sessions", value: Format.count(stats.sessions), detail: "\(Format.count(stats.subagents)) agent transcripts", symbol: "bubble.left.and.bubble.right")
             StatCard(title: "Tokens", value: Format.tokens(stats.tokens.total), detail: "\(Format.tokens(stats.subagentTokens.total)) more in agents", symbol: "number")
-            StatCard(title: "On Disk", value: Format.bytes(stats.sizeBytes), detail: "\(Format.count(stats.memoryFiles)) memory files", symbol: "internaldrive")
+            StatCard(title: "On disk", value: Format.bytes(stats.sizeBytes), detail: "\(Format.count(stats.memoryFiles)) memory files", symbol: "internaldrive")
         }
         HStack(alignment: .top, spacing: 16) {
             Card(title: "Tokens of the sessions") { TokenBreakdown(tokens: stats.tokens) }
@@ -229,7 +229,7 @@ struct StatCard: View {
             Text(value)
                 .font(.system(size: 28, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(Theme.teal)
+                .foregroundStyle(Theme.accent)
             Text(detail ?? " ")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -269,7 +269,7 @@ struct MonthChart: View {
                     x: .value("Month", Format.monthDate(row.month) ?? .distantPast, unit: .month),
                     y: .value(unit, row.count)
                 )
-                .foregroundStyle(Theme.teal.gradient)
+                .foregroundStyle(Theme.accent.gradient)
                 .cornerRadius(3)
             }
             .chartXAxis {
@@ -296,7 +296,7 @@ struct RankChart: View {
         } else {
             Chart(top, id: \.name) { row in
                 BarMark(x: .value(unit, row.value), y: .value("Name", row.name))
-                    .foregroundStyle(Theme.teal.gradient)
+                    .foregroundStyle(Theme.accent.gradient)
                     .cornerRadius(3)
                     .annotation(position: .trailing) {
                         Text(format(row.value)).font(.caption).foregroundStyle(.secondary)

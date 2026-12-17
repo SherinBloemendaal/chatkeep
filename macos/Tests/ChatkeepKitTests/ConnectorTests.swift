@@ -187,12 +187,12 @@ struct ConnectorTests {
     }
 
     @Test func aMenuItemThatIsSwitchedOffSaysWhyInItsTitle() {
-        #expect(MenuTitle.make("Make Local…", unavailable: nil) == "Make Local…")
-        #expect(MenuTitle.make("Make Local…", unavailable: "Already local as plane.") == "Make Local: Already local as plane")
+        #expect(MenuTitle.make("Make local…", unavailable: nil) == "Make local…")
+        #expect(MenuTitle.make("Make local…", unavailable: "Already local as plane.") == "Make local: Already local as plane")
         // A reason keeps its own capitals and sentences; only the last full stop goes.
-        #expect(MenuTitle.make("Make Local…", unavailable: "Anthropic runs this connector itself. It comes with the account.")
-            == "Make Local: Anthropic runs this connector itself. It comes with the account")
-        #expect(MenuTitle.make("Copy Name", unavailable: "") == "Copy Name")
+        #expect(MenuTitle.make("Make local…", unavailable: "Anthropic runs this connector itself. It comes with the account.")
+            == "Make local: Anthropic runs this connector itself. It comes with the account")
+        #expect(MenuTitle.make("Copy name", unavailable: "") == "Copy name")
     }
 
     @Test func aRowWithSeveralLocalServersOffersEachByName() throws {

@@ -110,15 +110,15 @@ struct EnvironmentCompareSheet: View {
     // MARK: - Title and content
 
     private var title: String {
-        guard let conflict else { return "Compare Environment" }
+        guard let conflict else { return "Compare environment" }
         guard case .applied(let response) = flow.stage, let ran = compare.ran else { return conflict.compareDialogTitle }
         switch ran {
         case .use:
             return response.results.allSatisfy(\.data.report.warnings.isEmpty)
-                ? "\(conflict.title) Is the Same Everywhere"
-                : "Version Chosen for \(conflict.title)"
+                ? "\(conflict.title) is the same everywhere"
+                : "Version chosen for \(conflict.title)"
         case .keepApart:
-            return conflict.hasOneVersion ? "\(conflict.title) Stays Out of Those Accounts" : "\(conflict.title) Is Kept Apart"
+            return conflict.hasOneVersion ? "\(conflict.title) stays out of those accounts" : "\(conflict.title) is kept apart"
         }
     }
 
@@ -172,7 +172,7 @@ struct EnvironmentCompareSheet: View {
         } else if let preview = compare.preview {
             VStack(alignment: .leading, spacing: 14) {
                 if compare.isStale {
-                    Label("Something changed since this preview. Use This Version shows a new one.", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Something changed since this preview. Use this version shows a new one.", systemImage: "arrow.triangle.2.circlepath")
                         .foregroundStyle(Theme.warning)
                 }
                 ReportList(response: preview, heading: "Preview: nothing has changed yet")
@@ -207,7 +207,7 @@ struct EnvironmentCompareSheet: View {
                         title: receivedBy == 0
                             ? "Every account has the version of \(names)"
                             : "\(receivedBy == 1 ? "1 account" : "\(receivedBy) accounts") got the version of \(names)",
-                        text: "A backup from before this change is kept. Restore Backup puts it back."
+                        text: "A backup from before this change is kept. Restore backup puts it back."
                     )
                 } else {
                     NoticeBanner(kind: .ok, title: "You chose the version of \(names)", text: "")
@@ -303,7 +303,7 @@ struct EnvironmentCompareSheet: View {
     }
 
     private func cardHelp(isPicked: Bool) -> String {
-        if compare.isFailed { return "Try Again repeats what failed. Cancel to choose again." }
+        if compare.isFailed { return "Try again repeats what failed. Cancel to choose again." }
         if flow.isBusy { return "Wait until this is done." }
         return isPicked ? "This version is picked" : "Pick this version"
     }
@@ -472,16 +472,16 @@ struct EnvironmentCompareSheet: View {
         if compare.isFailed {
             // The other choices stay in view, switched off, while the failure shows; Try Again
             // repeats exactly what failed, on the newest list.
-            let locked = "Try Again repeats what failed. Cancel to choose again."
+            let locked = "Try again repeats what failed. Cancel to choose again."
             Button(conflict.keepApartTitle) {}
                 .secondaryActionStyle()
                 .disabled(true)
                 .help(locked)
-            Button("Use This Version") {}
+            Button("Use this version") {}
                 .secondaryActionStyle()
                 .disabled(true)
                 .help(locked)
-            Button("Try Again") {
+            Button("Try again") {
                 compare.tryAgain(with: app.runner) { app.dataChanged() }
             }
             .primaryActionStyle()
@@ -507,7 +507,7 @@ struct EnvironmentCompareSheet: View {
                 .help("Make the changes shown in the preview")
             } else {
                 let problem = compare.useProblem
-                Button("Use This Version") { previewUse(conflict) }
+                Button("Use this version") { previewUse(conflict) }
                     .actionStyle(prominent: problem == nil)
                     .keyboardShortcut(step == .preview ? .defaultAction : nil)
                     .disabled(problem != nil || flow.isBusy)

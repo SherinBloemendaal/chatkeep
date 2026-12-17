@@ -439,14 +439,14 @@ public struct SyncPending: Codable, Sendable, Hashable, ResultPayload {
     /// kinds do not fit a title.
     public static func deletedTitle(_ waiting: [Chat], conflicts: [Conflict] = []) -> String {
         if !conflicts.isEmpty || waiting.contains(where: { $0.isEnvironment || $0.kind?.isKnown == false }) {
-            return "Deleted Items"
+            return "Deleted items"
         }
         let tasks = waiting.contains(where: \.isTask)
         let chats = waiting.contains { !$0.isTask }
         switch (chats, tasks) {
-        case (true, true): return "Deleted Chats and Tasks"
-        case (false, true): return "Deleted Scheduled Tasks"
-        default: return "Deleted Chats"
+        case (true, true): return "Deleted chats and tasks"
+        case (false, true): return "Deleted scheduled tasks"
+        default: return "Deleted chats"
         }
     }
 }

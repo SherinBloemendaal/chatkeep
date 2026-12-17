@@ -312,7 +312,7 @@ public enum SyncItemFilter: String, Sendable, Hashable, CaseIterable, Identifiab
     public var title: String {
         switch self {
         case .all: "All"
-        case .toDecide: "To Decide"
+        case .toDecide: "To decide"
         case .waiting: "Waiting"
         }
     }
@@ -339,12 +339,12 @@ public enum SyncItemFilter: String, Sendable, Hashable, CaseIterable, Identifiab
         switch self {
         case .all:
             switch part {
-            case .chats: "No Chats"
-            case .tasks: "No Scheduled Tasks"
-            case .environments: "No Environments"
+            case .chats: "No chats"
+            case .tasks: "No scheduled tasks"
+            case .environments: "No environments"
             }
-        case .toDecide: "Nothing to Decide"
-        case .waiting: "Nothing Waits"
+        case .toDecide: "Nothing to decide"
+        case .waiting: "Nothing waits"
         }
     }
 

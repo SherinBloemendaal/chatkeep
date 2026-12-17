@@ -90,9 +90,9 @@ struct MakeConnectorLocalSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Make \(connector.name) Local",
+            title: "Make \(connector.name) local",
             summary: "",
-            applyLabel: "Make Local",
+            applyLabel: "Make local",
             command: command,
             flow: flow,
             previewAutomatically: !connector.needsUrl,

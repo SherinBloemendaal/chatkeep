@@ -18,34 +18,34 @@ struct ActionSheetView: View {
         case .reindex(let project): ReindexSheet(project: project)
         case .clearCursorIndex: ClearCursorIndexSheet()
         case .clearClaudeIndex: SimpleWriteSheet(
-                title: "Clear the Claude Code Index",
+                title: "Clear the Claude Code index",
                 summary: "Deletes chatkeep's index of what every transcript says. The next list or stats reads every transcript again. Your chats are not touched.",
-                applyLabel: "Clear Index",
+                applyLabel: "Clear index",
                 command: CLI.clearClaudeCache()
             )
         case .pruneAccounts: SimpleWriteSheet(
-                title: "Clean Up Old Accounts",
+                title: "Clean up old accounts",
                 summary: "Removes what Claude Code still keeps in .claude.json for accounts that are no longer in use.",
-                applyLabel: "Clean Up",
+                applyLabel: "Clean up",
                 command: CLI.pruneAccounts()
             )
         case .runQueue: RunQueueSheet()
         case .retryQueue(let ids): SimpleWriteSheet(
-                title: ids.isEmpty ? "Try Every Failed Entry Again" : "Try Again",
+                title: ids.isEmpty ? "Try every failed entry again" : "Try again",
                 summary: "Puts failed or skipped entries back in line, so the next run of the queue picks them up.",
-                applyLabel: "Try Again",
+                applyLabel: "Try again",
                 command: CLI.queueRetry(ids)
             )
         case .removeFromQueue(let ids): SimpleWriteSheet(
-                title: ids.count == 1 ? "Remove Queue Entry" : "Remove \(ids.count) Queue Entries",
+                title: ids.count == 1 ? "Remove queue entry" : "Remove \(ids.count) queue entries",
                 summary: "The commands are taken out of the queue and will not run.",
                 applyLabel: "Remove",
                 command: CLI.queueRemove(ids)
             )
         case .clearQueue: SimpleWriteSheet(
-                title: "Clear the Queue",
+                title: "Clear the queue",
                 summary: "Removes every entry, also the ones that are waiting to run.",
-                applyLabel: "Clear Queue",
+                applyLabel: "Clear queue",
                 command: CLI.queueClear()
             )
         case .copyAccountChats(let from): CopyAccountChatsSheet(from: from)
@@ -223,11 +223,11 @@ struct PathChangeSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: copy ? "Copy Chats" : "Move Chats",
+            title: copy ? "Copy chats" : "Move chats",
             summary: copy
                 ? "Copies a project's chats to another folder, so both folders have them."
                 : "Points a project's chats at the folder where the project is now, for example after you moved or renamed it.",
-            applyLabel: copy ? "Copy Chats" : "Move Chats",
+            applyLabel: copy ? "Copy chats" : "Move chats",
             command: command,
             flow: flow
         ) {
@@ -286,7 +286,7 @@ struct RemoveSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: chat == nil ? "Remove Chats" : "Remove Chat",
+            title: chat == nil ? "Remove chats" : "Remove chat",
             summary: chat == nil
                 ? "Removes every chat chatkeep finds for \(project.name). The project folder with your files stays."
                 : "Removes the chat \u{201C}\(chat?.title ?? "Untitled")\u{201D} from \(project.name).",
@@ -358,9 +358,9 @@ struct CombineSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Combine Chats",
+            title: "Combine chats",
             summary: "Brings the chats of other projects into one project.",
-            applyLabel: mode == .move ? "Move Chats" : "Copy Chats",
+            applyLabel: mode == .move ? "Move chats" : "Copy chats",
             command: command,
             flow: flow
         ) {
@@ -378,14 +378,14 @@ struct CombineSheet: View {
                     }
                 }
                 HStack {
-                    Menu("Add Project") {
+                    Menu("Add project") {
                         ForEach(candidates) { project in
                             Button("\(project.name) (\(project.chats) chats)") { sources.append(reference(for: project)) }
                         }
                     }
                     .disabled(candidates.isEmpty)
                     .fixedSize()
-                    Button("Add Folder…") {
+                    Button("Add folder…") {
                         if let url = PathField.pickFolder(message: "Choose a project folder to take chats from") {
                             sources.append(url.path(percentEncoded: false))
                         }
@@ -431,7 +431,7 @@ struct ExportSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Export Chats",
+            title: "Export chats",
             summary: "Writes the chats of \(project.name) into one .chatkeep file, to keep or to bring to another Mac.",
             applyLabel: "Export",
             command: command,
@@ -474,7 +474,7 @@ struct ImportSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Import Chats",
+            title: "Import chats",
             summary: "Restores the chats from a .chatkeep archive.",
             applyLabel: "Import",
             command: command,
@@ -516,7 +516,7 @@ struct SaveUnsavedSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Save Window to a Folder",
+            title: "Save window to a folder",
             summary: "Attaches the chats of an unsaved Cursor window to a real folder, so they show up when you open that folder.",
             applyLabel: "Save",
             command: command,
@@ -547,7 +547,7 @@ struct ReindexSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Repair a Cursor Project",
+            title: "Repair a Cursor project",
             summary: "Rebuilds Cursor's references to the project's chats, fixes paths left over from an old place, and clears Cursor's caches for it. Use it when chats are missing in Cursor after a move.",
             applyLabel: "Repair",
             command: command,
@@ -567,9 +567,9 @@ struct ClearCursorIndexSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Clear the Cursor Index",
+            title: "Clear the Cursor index",
             summary: "Deletes chatkeep's index of Cursor's chats, or only one installation's rows. The next list reads Cursor again. Your chats are not touched.",
-            applyLabel: "Clear Index",
+            applyLabel: "Clear index",
             command: CLI.clearCursorCache(profile: installation.trimmedOrNil),
             flow: flow
         ) {
@@ -588,9 +588,9 @@ struct RunQueueSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Run the Queue",
+            title: "Run the queue",
             summary: "Runs every waiting change in order. Close Cursor and Claude Code (and the Claude desktop app) first.",
-            applyLabel: "Run Queue",
+            applyLabel: "Run queue",
             command: CLI.queueExecute(continueOnError: continueOnError),
             flow: flow,
             previewAutomatically: true
@@ -658,7 +658,7 @@ struct QueueRunEntries: View {
 
     static func color(_ status: QueueExecution.Entry.Status) -> Color {
         switch status {
-        case .planned: Theme.teal
+        case .planned: Theme.accent
         case .done: .green
         case .failed: Theme.failure
         case .skipped, .blocked: Theme.warning

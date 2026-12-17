@@ -95,10 +95,10 @@ struct MaintenanceView: View {
             checkResult
             scanResult
             HStack {
-                Button("Check for Changes") { model.checkCursorIndex() }
+                Button("Check for changes") { model.checkCursorIndex() }
                     .secondaryActionStyle()
                     .help("See what changed in Cursor since the last update. Reads nothing again.")
-                Button("Update Now") { model.scanCursorIndex(full: false) { model.load() } }
+                Button("Update now") { model.scanCursorIndex(full: false) { model.load() } }
                     .primaryActionStyle()
                     .help("Read again only what changed in Cursor")
                 Button("Rebuild") { model.scanCursorIndex(full: true) { model.load() } }
@@ -122,7 +122,7 @@ struct MaintenanceView: View {
                 Text("Chats missing in Cursor after a move? Repair rebuilds Cursor's references for one project.")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Repair a Project…") { app.present(.reindex(nil)) }
+                Button("Repair a project…") { app.present(.reindex(nil)) }
             }
         } header: {
             Text("Repair")
@@ -159,7 +159,7 @@ struct MaintenanceView: View {
                 systemImage: "checkmark.circle.fill"
             )
             .font(.callout)
-            .foregroundStyle(Theme.teal)
+            .foregroundStyle(Theme.accent)
         }
     }
 
@@ -246,7 +246,7 @@ struct MaintenanceView: View {
                         : "\(doctor.staleCaches) leftover entries of accounts no longer in use.")
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Clean Up…") { app.present(.pruneAccounts) }
+                    Button("Clean up…") { app.present(.pruneAccounts) }
                         .disabled(doctor.staleCaches == 0)
                 }
             } else {
@@ -274,7 +274,7 @@ struct MaintenanceView: View {
         case .ok: .green
         case .warn: Theme.warning
         case .info: .blue
-        case .hint: Theme.teal
+        case .hint: Theme.accent
         case .unknown: .secondary
         }
     }

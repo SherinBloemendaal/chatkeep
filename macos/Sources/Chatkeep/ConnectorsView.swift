@@ -12,7 +12,7 @@ struct ConnectorsView: View {
 
     Local means set up in Claude Code on this Mac. That works under every account in Claude Code and in the Code tab of the Claude app. Chat and Cowork do not use it.
 
-    Make Local adds a connector there, so you sign in once for all accounts. What has to change in an account itself is listed under To Do in Claude.
+    Make Local adds a connector there, so you sign in once for all accounts. What has to change in an account itself is listed under To do in Claude.
     """
 
     var body: some View {
@@ -69,7 +69,7 @@ struct ConnectorsView: View {
             LoadingView(text: "Reading connectors…")
         } else if model.connectorList.hasLoaded, model.connectors.isEmpty {
             ContentUnavailableView(
-                "No Connectors",
+                "No connectors",
                 systemImage: "powerplug",
                 description: Text("No account has a connector the Claude app saved on this Mac, and no server is set up here.")
             )
@@ -139,7 +139,7 @@ struct ConnectorsView: View {
                 AccountTallyCell(tally: AccountTally(entries(of: connector)))
             }
             .width(min: 150, ideal: 220)
-            TableColumn("Local on This Mac") { connector in
+            TableColumn("Local on this Mac") { connector in
                 LocalServerCell(connector: connector, model: model)
             }
             .width(min: 130, ideal: 160)
@@ -151,13 +151,13 @@ struct ConnectorsView: View {
                 let make = model.makeLocalProblem(for: connector)
                 let remove = model.removeLocalProblem(for: connector)
                 let copy = ConnectorsModel.copyAddressProblem(for: connector)
-                Button(MenuTitle.make("Make Local…", unavailable: make)) { app.present(.makeConnectorLocal(connector)) }
+                Button(MenuTitle.make("Make local…", unavailable: make)) { app.present(.makeConnectorLocal(connector)) }
                     .disabled(make != nil)
-                Button(MenuTitle.make("Remove Local…", unavailable: remove)) { app.present(.removeLocalConnector(connector)) }
+                Button(MenuTitle.make("Remove local…", unavailable: remove)) { app.present(.removeLocalConnector(connector)) }
                     .disabled(remove != nil)
                 Divider()
-                Button("Copy Name") { Reveal.copy(connector.name) }
-                Button(MenuTitle.make("Copy Address", unavailable: copy)) {
+                Button("Copy name") { Reveal.copy(connector.name) }
+                Button(MenuTitle.make("Copy address", unavailable: copy)) {
                     if let url = connector.url { Reveal.copy(url) }
                 }
                 .disabled(copy != nil)
@@ -178,16 +178,16 @@ struct ConnectorsView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             ToolbarIconButton(
-                "Make Local",
+                "Make local",
                 systemImage: "arrow.down.to.line",
                 problem: model.makeLocalToolbarProblem(on: .connectors)
             ) {
                 model.makeLocal(on: .connectors, in: app)
             }
-            ToolbarIconButton("Remove Local", systemImage: "trash", problem: model.removeLocalProblem(on: .connectors)) {
+            ToolbarIconButton("Remove local", systemImage: "trash", problem: model.removeLocalProblem(on: .connectors)) {
                 model.removeLocal(on: .connectors, in: app)
             }
-            ToolbarIconButton("Copy Address", systemImage: "doc.on.doc", problem: model.copyAddressProblem(on: .connectors)) {
+            ToolbarIconButton("Copy address", systemImage: "doc.on.doc", problem: model.copyAddressProblem(on: .connectors)) {
                 if let address = model.selectedAddress(on: .connectors) { Reveal.copy(address) }
             }
             ToolbarIconButton("Refresh", systemImage: "arrow.clockwise") { model.loadAll() }
@@ -259,6 +259,6 @@ struct LocalServerCell: View {
 
     private var duplicateWords: String {
         let accounts = NameList.sentence(connector.duplicateIn.map { model.label(for: $0) })
-        return "Also a connector of \(accounts). Claude Code in a terminal then uses the local one only; the Code tab of the Claude app may list its tools twice. See To Do in Claude."
+        return "Also a connector of \(accounts). Claude Code in a terminal then uses the local one only; the Code tab of the Claude app may list its tools twice. See To do in Claude."
     }
 }

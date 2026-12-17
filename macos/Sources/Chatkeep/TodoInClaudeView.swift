@@ -23,7 +23,7 @@ struct TodoInClaudeView: View {
                     }
                 }
             }
-            .pageTitle("To Do in Claude", help: "Steps that only you can take in Claude, per account")
+            .pageTitle("To do in Claude", help: "Steps that only you can take in Claude, per account")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     ToolbarIconButton("Refresh", systemImage: "arrow.clockwise", action: refresh)
@@ -50,7 +50,7 @@ struct TodoInClaudeView: View {
             LoadingView(text: "Working out what differs…")
         } else if model.hasLoadedTodo, todo.count == 0, todo.unknownAccounts.isEmpty {
             ContentUnavailableView(
-                "Nothing to Do in Claude",
+                "Nothing to do in Claude",
                 systemImage: "checkmark.circle",
                 description: Text("Every account has the same connectors and plugins.")
             )
@@ -164,7 +164,7 @@ struct TodoCard: View {
                     .accessibilityHidden(true)
             }
             Image(systemName: "person.crop.circle")
-                .foregroundStyle(isUnfolded ? Theme.teal : .secondary)
+                .foregroundStyle(isUnfolded ? Theme.accent : .secondary)
                 .accessibilityHidden(true)
             Text(label).font(.headline)
             if let email {
@@ -222,7 +222,7 @@ struct TodoRow: View {
             .secondaryActionStyle()
             .disabled(item.copyableURL == nil)
             .help(copyAddressHelp)
-            Button("Open in Browser") {
+            Button("Open in browser") {
                 if let link = item.webLink { NSWorkspace.shared.open(link) }
             }
             .secondaryActionStyle()
@@ -237,7 +237,7 @@ struct TodoRow: View {
         }
         .controlSize(.small)
         .contextMenu {
-            Button("Copy Name") { Reveal.copy(item.name) }
+            Button("Copy name") { Reveal.copy(item.name) }
         }
     }
 

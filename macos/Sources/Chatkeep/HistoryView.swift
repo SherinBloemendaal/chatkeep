@@ -79,7 +79,7 @@ struct HistoryView: View {
                 LoadingView(text: "Reading the history…")
             } else if model.list.hasLoaded, model.list.value?.entries.isEmpty == true {
                 ContentUnavailableView(
-                    "No History Yet",
+                    "No history yet",
                     systemImage: "clock",
                     description: Text("Every change chatkeep makes is listed here.")
                 )
@@ -96,7 +96,7 @@ struct HistoryView: View {
                     HStack {
                         Text(footer(history))
                         Spacer()
-                        Button("Show Log File") { Reveal.inFinder(history.path) }
+                        Button("Show log file") { Reveal.inFinder(history.path) }
                             .buttonStyle(.link)
                     }
                     .font(.caption)

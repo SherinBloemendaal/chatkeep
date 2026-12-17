@@ -70,7 +70,7 @@ public enum ClaudeAppOpen {
     }
 }
 
-/// The state chip on a card of To Do in Claude: whether Open in Claude shows this account.
+/// The state chip on a card of To do in Claude: whether Open in Claude shows this account.
 public enum TodoAccountState: Hashable, Sendable {
     /// The Claude app runs with this account open.
     case openNow
@@ -118,7 +118,7 @@ public enum TodoAccountState: Hashable, Sendable {
     }
 }
 
-/// The notice at the top of To Do in Claude.
+/// The notice at the top of To do in Claude.
 public enum TodoBanner {
     public static let usual = "Chatkeep cannot add a connector or plugin to an account. Each step opens the right page; in the browser the name and address of a connector are filled in, so you only click Connect."
     public static let quit = "The Claude app is quit. Open in Claude starts it; switch to the account named on the card before you click Connect."

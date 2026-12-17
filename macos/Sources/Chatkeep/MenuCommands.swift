@@ -35,29 +35,29 @@ struct MenuCommands: Commands {
 
     private var fileMenu: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Import Archive…") { app.present(.importArchive(file: nil)) }
+            Button("Import archive…") { app.present(.importArchive(file: nil)) }
                 .keyboardShortcut("o")
-            Button("Export Chats…") {
+            Button("Export chats…") {
                 if let editable { app.present(.export(editable)) }
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(editable == nil)
             Divider()
-            Button("Show Folder in Finder") {
+            Button("Show folder in Finder") {
                 if let path = project?.path { Reveal.inFinder(path) }
             }
             .disabled(project?.path == nil)
-            Button("Show Chat Storage in Finder") {
+            Button("Show chat storage in Finder") {
                 if let project { Reveal.inFinder(project.storageDir) }
             }
             .disabled(project == nil)
-            Button("Copy Path") {
+            Button("Copy path") {
                 if let project { Reveal.copy(project.path ?? project.projectID) }
             }
             .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(project == nil)
             Divider()
-            Button("Show History Log File") {
+            Button("Show history log file") {
                 if let path = app.history.list.value?.path { Reveal.inFinder(path) }
             }
             .disabled(app.history.list.value?.path.isEmpty ?? true)
@@ -80,7 +80,7 @@ struct MenuCommands: Commands {
         CommandGroup(after: .toolbar) {
             Button("Refresh") { refresh(fresh: false) }
                 .keyboardShortcut("r")
-            Button("Read Fresh") { refresh(fresh: true) }
+            Button("Read fresh") { refresh(fresh: true) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(app.screen != .projects && app.screen != .stats)
             Divider()
@@ -114,12 +114,12 @@ struct MenuCommands: Commands {
 
     private var projectMenu: some Commands {
         CommandMenu("Project") {
-            Button("Move Chats…") {
+            Button("Move chats…") {
                 if let editable { app.present(.move(editable)) }
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(editable == nil)
-            Button("Copy Chats…") {
+            Button("Copy chats…") {
                 if let editable { app.present(.copy(editable)) }
             }
             .disabled(editable == nil)
@@ -127,12 +127,12 @@ struct MenuCommands: Commands {
                 if let editable { app.present(.split(editable)) }
             }
             .disabled(editable == nil)
-            Button("Combine Into This Project…") {
+            Button("Combine into this project…") {
                 if let editable { app.present(.combine(into: editable)) }
             }
             .disabled(editable == nil)
             Divider()
-            Button("Save Window to Folder…") {
+            Button("Save window to folder…") {
                 if let editable { app.present(.saveUnsaved(editable)) }
             }
             .disabled(editable?.isUnsaved != true)
@@ -141,10 +141,10 @@ struct MenuCommands: Commands {
             }
             .disabled(!(editable?.tool == .cursor && editable?.isUnsaved == false))
             Divider()
-            Button("Rewrite Paths…") { app.present(.move(nil)) }
-            Button("Combine Chats…") { app.present(.combine(into: nil)) }
+            Button("Rewrite paths…") { app.present(.move(nil)) }
+            Button("Combine chats…") { app.present(.combine(into: nil)) }
             Divider()
-            Button("Remove Chats…") {
+            Button("Remove chats…") {
                 if let editable { app.present(.remove(editable)) }
             }
             .disabled(editable == nil)
@@ -155,22 +155,22 @@ struct MenuCommands: Commands {
 
     private var queueMenu: some Commands {
         CommandMenu("Queue") {
-            Button("Run Queue…") { app.present(.runQueue) }
+            Button("Run queue…") { app.present(.runQueue) }
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
                 .disabled(app.queue.pendingCount == 0)
             Divider()
-            Button("Try Selected Entries Again…") {
+            Button("Try selected entries again…") {
                 app.present(.retryQueue(app.queue.selectedEntries.filter(\.canRetry).map(\.id)))
             }
             .disabled(app.screen != .queue || !app.queue.selectedEntries.contains(where: \.canRetry))
-            Button("Try Every Failed Entry Again…") { app.present(.retryQueue([])) }
+            Button("Try every failed entry again…") { app.present(.retryQueue([])) }
                 .disabled(!app.queue.entries.contains(where: \.canRetry))
             Divider()
-            Button("Remove Selected Entries…") {
+            Button("Remove selected entries…") {
                 app.present(.removeFromQueue(app.queue.selectedEntries.map(\.id)))
             }
             .disabled(app.screen != .queue || app.queue.selectedEntries.isEmpty)
-            Button("Clear Queue…") { app.present(.clearQueue) }
+            Button("Clear queue…") { app.present(.clearQueue) }
                 .disabled(app.queue.entries.isEmpty)
         }
     }
@@ -179,10 +179,10 @@ struct MenuCommands: Commands {
 
     private var accountsMenu: some Commands {
         CommandMenu("Accounts") {
-            Button(MenuTitle.make("Sync Now…", unavailable: app.accounts.syncNowProblem)) { app.present(.syncNow(profile: nil)) }
+            Button(MenuTitle.make("Sync now…", unavailable: app.accounts.syncNowProblem)) { app.present(.syncNow(profile: nil)) }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(app.accounts.syncNowProblem != nil)
-            Menu("Decide on Deleted Items") {
+            Menu("Decide on deleted items") {
                 ForEach(app.accounts.profilesWithPending, id: \.self) { profile in
                     Button("\(profile) (\(app.accounts.waitingCount(in: profile)))…") {
                         app.present(.decideSync(profile: profile))
@@ -190,32 +190,32 @@ struct MenuCommands: Commands {
                 }
             }
             .disabled(app.accounts.pendingCount == 0)
-            Toggle("Background Sync", isOn: Binding(
+            Toggle("Background sync", isOn: Binding(
                 get: { app.accounts.auto.value?.state == .on },
                 set: { app.accounts.setAuto($0) }
             ))
             .disabled(app.accounts.auto.value == nil || app.accounts.isSwitchingAuto)
             Divider()
-            Button(MenuTitle.make("New Sync Profile…", unavailable: app.accounts.newProfileProblem)) {
+            Button(MenuTitle.make("New sync profile…", unavailable: app.accounts.newProfileProblem)) {
                 app.present(.editSyncProfile(name: nil, adding: false))
             }
             .disabled(app.accounts.newProfileProblem != nil)
             Divider()
             let accountProblem = app.accounts.menuAccountProblem(screen: app.screen)
-            Button(MenuTitle.make("Name Account…", unavailable: accountProblem)) {
+            Button(MenuTitle.make("Name account…", unavailable: accountProblem)) {
                 if let account = selectedAccount { app.accounts.startRenaming(account) }
             }
             .disabled(selectedAccount == nil)
-            Button(MenuTitle.make("Copy Chats to Another Account…", unavailable: app.accounts.copyChatsProblem)) {
+            Button(MenuTitle.make("Copy chats to another account…", unavailable: app.accounts.copyChatsProblem)) {
                 app.present(.copyAccountChats(from: selectedAccount))
             }
             .disabled(app.accounts.copyChatsProblem != nil)
-            Button(MenuTitle.make("Show Chat List in Finder", unavailable: accountProblem)) {
+            Button(MenuTitle.make("Show chat list in Finder", unavailable: accountProblem)) {
                 if let account = selectedAccount { Reveal.inFinder(account.dir) }
             }
             .disabled(selectedAccount == nil)
             Divider()
-            Button("Clean Up Old Accounts…") { app.present(.pruneAccounts) }
+            Button("Clean up old accounts…") { app.present(.pruneAccounts) }
         }
     }
 
@@ -228,21 +228,21 @@ struct MenuCommands: Commands {
 
     private var toolsMenu: some Commands {
         CommandMenu("Tools") {
-            Button("Check Cursor Index for Changes") {
+            Button("Check Cursor index for changes") {
                 app.screen = .maintenance
                 app.maintenance.checkCursorIndex()
             }
             .disabled(isScanning)
-            Button("Update Cursor Index") { scanCursorIndex(full: false) }
+            Button("Update Cursor index") { scanCursorIndex(full: false) }
                 .disabled(isScanning)
-            Button("Rebuild Cursor Index") { scanCursorIndex(full: true) }
+            Button("Rebuild Cursor index") { scanCursorIndex(full: true) }
                 .disabled(isScanning)
-            Button("Clear Cursor Index…") { app.present(.clearCursorIndex) }
+            Button("Clear Cursor index…") { app.present(.clearCursorIndex) }
                 .disabled(isScanning)
             Divider()
-            Button("Clear Claude Code Index…") { app.present(.clearClaudeIndex) }
+            Button("Clear Claude Code index…") { app.present(.clearClaudeIndex) }
             Divider()
-            Button("Repair a Cursor Project…") { app.present(.reindex(nil)) }
+            Button("Repair a Cursor project…") { app.present(.reindex(nil)) }
         }
     }
 
@@ -254,10 +254,10 @@ struct MenuCommands: Commands {
 
     private var helpMenu: some Commands {
         CommandGroup(replacing: .help) {
-            Button("Chatkeep Help") { open(AboutView.repository.appending(path: "blob/main/README.md")) }
-            Button("Release Notes") { open(AboutView.repository.appending(path: "releases")) }
+            Button("Chatkeep help") { open(AboutView.repository.appending(path: "blob/main/README.md")) }
+            Button("Release notes") { open(AboutView.repository.appending(path: "releases")) }
             Divider()
-            Button("Report a Problem…") { open(AboutView.repository.appending(path: "issues/new")) }
+            Button("Report a problem…") { open(AboutView.repository.appending(path: "issues/new")) }
             Button("Chatkeep on GitHub") { open(AboutView.repository) }
         }
     }

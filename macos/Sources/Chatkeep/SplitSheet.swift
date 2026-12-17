@@ -51,9 +51,9 @@ struct SplitSheet: View {
 
     var body: some View {
         WriteSheet(
-            title: "Split Chats",
+            title: "Split chats",
             summary: "Copies the chats of \(project.name) into separate project folders. Preview first: it suggests a folder for each chat from the files the chat worked on.",
-            applyLabel: moveChats ? "Split and Remove" : "Split",
+            applyLabel: moveChats ? "Split and remove" : "Split",
             command: command,
             flow: flow
         ) {
@@ -67,7 +67,7 @@ struct SplitSheet: View {
                             .buttonStyle(.borderless)
                     }
                 }
-                Button("Add Folder…", systemImage: "plus") {
+                Button("Add folder…", systemImage: "plus") {
                     if let url = PathField.pickFolder(message: "Choose a folder that should receive chats") {
                         targets.append(url.path(percentEncoded: false))
                     }

@@ -54,11 +54,11 @@ public enum Screen: String, Hashable, CaseIterable, Identifiable, Sendable {
         case .stats: "Stats"
         case .accounts: "Accounts"
         case .chats: "Chats"
-        case .tasks: "Scheduled Tasks"
+        case .tasks: "Scheduled tasks"
         case .environments: "Environments"
         case .connectors: "Connectors"
         case .plugins: "Plugins"
-        case .todo: "To Do in Claude"
+        case .todo: "To do in Claude"
         case .activity: "Activity"
         case .maintenance: "Maintenance"
         }

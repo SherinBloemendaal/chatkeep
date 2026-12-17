@@ -111,7 +111,7 @@ struct ErrorNotice: View {
     let error: ChatkeepError
     /// The name of the retry button: Try Again when it repeats what failed, Refresh when it
     /// only reads the lists again.
-    var retryTitle = "Try Again"
+    var retryTitle = "Try again"
     var retry: (() -> Void)?
     var dismiss: (() -> Void)?
 

@@ -125,12 +125,12 @@ struct SyncDecisionsSheet: View {
                 Text("What happens to each one")
                 HelpTip(text: Self.legend)
                 Spacer()
-                Menu("Set All To") {
+                Menu("Set all to") {
                     Button("Remove") { choices.setAll(.remove, in: items) }
                     Button("Keep") { choices.setAll(.keep, in: items) }
-                    Button("Put Back") { choices.setAll(.restore, in: items) }
+                    Button("Put back") { choices.setAll(.restore, in: items) }
                     Divider()
-                    Button("Nothing Yet") { choices.setAll(nil, in: items) }
+                    Button("Nothing yet") { choices.setAll(nil, in: items) }
                 }
                 .pillMenuStyle()
                 .controlSize(.small)

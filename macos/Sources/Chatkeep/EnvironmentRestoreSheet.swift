@@ -15,7 +15,7 @@ struct EnvironmentRestoreSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 6) {
-                Text("Restore Environments?").font(.title2.weight(.semibold))
+                Text("Restore environments?").font(.title2.weight(.semibold))
                 HelpTip(text: "Chatkeep makes a backup before every change it makes to the environments, and Restore puts the newest one back. Restoring once more undoes it.")
             }
             NoticeBanner(
@@ -122,7 +122,7 @@ struct EnvironmentRestoreSheet: View {
         GlassGroup(spacing: 8) {
             HStack(spacing: 8) {
                 if case .failed = flow.stage, !restore.isChecking {
-                    Button("Try Again") { check() }
+                    Button("Try again") { check() }
                         .secondaryActionStyle()
                         .help("Ask again whether the backup can be put back")
                 }

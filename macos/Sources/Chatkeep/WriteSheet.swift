@@ -179,7 +179,7 @@ struct WriteSheet<Payload: ReportPayload, Fields: View, Extra: View>: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Added to the queue", systemImage: "tray.and.arrow.down.fill")
                     .font(.headline)
-                    .foregroundStyle(Theme.teal)
+                    .foregroundStyle(Theme.accent)
                 Text(queuedText(entry))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -190,7 +190,7 @@ struct WriteSheet<Payload: ReportPayload, Fields: View, Extra: View>: View {
         }
     }
 
-    /// Glass buttons: the next step is prominent teal (Preview until there is a fresh preview,
+    /// Glass buttons: the next step is prominent, in the accent colour (Preview until there is a fresh preview,
     /// then Apply; Add to Queue when a tool blocked the change), the rest plain glass.
     @ViewBuilder
     private var buttons: some View {
@@ -226,14 +226,14 @@ struct WriteSheet<Payload: ReportPayload, Fields: View, Extra: View>: View {
                         .keyboardShortcut(.cancelAction)
                         .disabled(flow.isBusy)
                     if let queueArguments {
-                        Button("Add to Queue", systemImage: "tray.and.arrow.down") {
+                        Button("Add to queue", systemImage: "tray.and.arrow.down") {
                             flow.addToQueue(queueArguments, with: app.runner) { app.dataChanged() }
                         }
                         .primaryActionStyle()
                         .help("Store this change and run it later from the Queue, once Cursor and Claude Code are closed")
                     }
                     if isFailed, retriesOnFailure {
-                        Button("Try Again") {
+                        Button("Try again") {
                             if let command { flow.preview(command, with: app.runner) }
                         }
                         .actionStyle(prominent: queueArguments == nil)
@@ -286,7 +286,7 @@ struct WriteSheet<Payload: ReportPayload, Fields: View, Extra: View>: View {
 
     private func queuedText(_ entry: QueueEntry?) -> String {
         let place = entry?.position.map { "It is number \($0) in line. " } ?? ""
-        return place + "Close Cursor and Claude Code, then open Queue and choose Run Queue."
+        return place + "Close Cursor and Claude Code, then open Queue and choose Run queue."
     }
 
     private func hint(_ text: String) -> some View {
@@ -357,7 +357,7 @@ struct ReportView: View {
                 Text("Nothing to change.").foregroundStyle(.secondary)
             }
             lines(report.warnings, title: "Warnings", symbol: "exclamationmark.triangle.fill", color: Theme.warning)
-            lines(report.applied, title: "Changes", symbol: "checkmark.circle.fill", color: Theme.teal)
+            lines(report.applied, title: "Changes", symbol: "checkmark.circle.fill", color: Theme.accent)
             lines(report.skipped, title: "Left alone", symbol: "minus.circle", color: .secondary)
             if !report.rewrittenKeys.isEmpty {
                 DisclosureGroup("\(report.rewrittenKeys.count) Cursor storage keys rewritten") {

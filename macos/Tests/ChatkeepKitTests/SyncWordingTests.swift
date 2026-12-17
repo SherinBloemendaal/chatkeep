@@ -64,14 +64,14 @@ struct SyncWordingTests {
     }
 
     @Test func theSheetTitleNamesItemsOnceAnEnvironmentIsInvolved() {
-        #expect(SyncPending.deletedTitle([item(.chat), item(nil)]) == "Deleted Chats")
-        #expect(SyncPending.deletedTitle([item(.task)]) == "Deleted Scheduled Tasks")
-        #expect(SyncPending.deletedTitle([item(.chat), item(.task)]) == "Deleted Chats and Tasks")
-        #expect(SyncPending.deletedTitle([item(.chat), item(.environment)]) == "Deleted Items")
-        #expect(SyncPending.deletedTitle([item(.environment)]) == "Deleted Items")
-        #expect(SyncPending.deletedTitle([item(.chat)], conflicts: [conflict()]) == "Deleted Items")
-        #expect(SyncPending.deletedTitle([], conflicts: [conflict()]) == "Deleted Items")
-        #expect(SyncPending.deletedTitle([item(.unknown("skill"))]) == "Deleted Items")
+        #expect(SyncPending.deletedTitle([item(.chat), item(nil)]) == "Deleted chats")
+        #expect(SyncPending.deletedTitle([item(.task)]) == "Deleted scheduled tasks")
+        #expect(SyncPending.deletedTitle([item(.chat), item(.task)]) == "Deleted chats and tasks")
+        #expect(SyncPending.deletedTitle([item(.chat), item(.environment)]) == "Deleted items")
+        #expect(SyncPending.deletedTitle([item(.environment)]) == "Deleted items")
+        #expect(SyncPending.deletedTitle([item(.chat)], conflicts: [conflict()]) == "Deleted items")
+        #expect(SyncPending.deletedTitle([], conflicts: [conflict()]) == "Deleted items")
+        #expect(SyncPending.deletedTitle([item(.unknown("skill"))]) == "Deleted items")
     }
 
     /// A log row from a tool that wrote no kind is a chat, as such a tool only synced chats; a

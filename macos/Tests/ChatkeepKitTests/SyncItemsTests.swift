@@ -98,7 +98,7 @@ struct SyncItemsTests {
 
     @Test func theFiltersShowWhatNeedsTheUserFirst() throws {
         let chats = try items().profiles[0].chats
-        #expect(SyncItemFilter.allCases.map(\.title) == ["All", "To Decide", "Waiting"])
+        #expect(SyncItemFilter.allCases.map(\.title) == ["All", "To decide", "Waiting"])
         #expect(SyncItemFilter.all.rows(chats).map(\.name) == [
             "Refactor invoice export", "Plan the release", "Fix flaky cart test", "Webhook retries", "73aa11bb", "Design tokens audit",
         ])
@@ -108,11 +108,11 @@ struct SyncItemsTests {
     }
 
     @Test func aFilterWithNothingInItSaysSo() {
-        #expect(SyncItemFilter.waiting.emptyTitle(.chats) == "Nothing Waits")
+        #expect(SyncItemFilter.waiting.emptyTitle(.chats) == "Nothing waits")
         #expect(SyncItemFilter.waiting.emptyText(.chats) == "Every chat is written where it belongs.")
-        #expect(SyncItemFilter.all.emptyTitle(.tasks) == "No Scheduled Tasks")
+        #expect(SyncItemFilter.all.emptyTitle(.tasks) == "No scheduled tasks")
         #expect(SyncItemFilter.all.emptyText(.environments) == "Save one in the Code tab of the Claude app and it shows up here.")
-        #expect(SyncItemFilter.toDecide.emptyTitle(.environments) == "Nothing to Decide")
+        #expect(SyncItemFilter.toDecide.emptyTitle(.environments) == "Nothing to decide")
     }
 
     // MARK: - Waiting banners

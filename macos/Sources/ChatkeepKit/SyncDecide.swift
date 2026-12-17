@@ -27,14 +27,14 @@ public enum DecideScope: Hashable, Sendable {
         }
     }
 
-    /// The title, naming what the dialog is about and the profile: `Deleted Chats in work`.
+    /// The title, naming what the dialog is about and the profile: `Deleted chats in work`.
     /// For a whole profile it names the kinds that wait, as `SyncPending.deletedTitle` does.
     public func title(_ items: [SyncPending.Chat], conflicts: [SyncPending.Conflict], profile: String) -> String {
         let what = switch self {
         case .everything: SyncPending.deletedTitle(items, conflicts: conflicts)
-        case .part(.chats): "Deleted Chats"
-        case .part(.tasks): "Deleted Scheduled Tasks"
-        case .part(.environments): "Deleted Environments"
+        case .part(.chats): "Deleted chats"
+        case .part(.tasks): "Deleted scheduled tasks"
+        case .part(.environments): "Deleted environments"
         }
         return "\(what) in \(profile)"
     }
@@ -156,7 +156,7 @@ public struct DeleteChoices: Hashable, Sendable {
         return waits == 0 ? text : "\(text), \(waits) \(waits == 1 ? "waits" : "wait")"
     }
 
-    /// `Apply`, `Apply 1 Decision`, `Apply 4 Decisions`.
+    /// `Apply`, `Apply 1 decision`, `Apply 4 decisions`.
     public func applyLabel(_ items: [SyncPending.Chat]) -> String {
         Self.applyLabel(decisions(in: items).count)
     }
@@ -164,8 +164,8 @@ public struct DeleteChoices: Hashable, Sendable {
     public static func applyLabel(_ count: Int) -> String {
         switch count {
         case 0: "Apply"
-        case 1: "Apply 1 Decision"
-        default: "Apply \(count) Decisions"
+        case 1: "Apply 1 decision"
+        default: "Apply \(count) decisions"
         }
     }
 
@@ -174,9 +174,9 @@ public struct DeleteChoices: Hashable, Sendable {
         count == 1 ? "Applying 1 decision\u{2026}" : "Applying \(count) decisions\u{2026}"
     }
 
-    /// `2 Decisions Applied`.
+    /// `2 decisions applied`.
     public static func appliedTitle(_ count: Int) -> String {
-        count == 1 ? "1 Decision Applied" : "\(count) Decisions Applied"
+        count == 1 ? "1 decision applied" : "\(count) decisions applied"
     }
 }
 
@@ -243,7 +243,7 @@ public enum DecideOutcome {
                 : "They no longer run in any account of \(profile)."
         }
         if shown.contains(where: { $0.item.isEnvironment && $0.decision != .keep }) {
-            return "A backup from before this change is kept. Restore Backup puts it back."
+            return "A backup from before this change is kept. Restore backup puts it back."
         }
         if shown.allSatisfy({ $0.decision == .keep }) {
             return shown.count == 1 ? "You are not asked about it again." : "You are not asked about them again."
@@ -271,7 +271,7 @@ extension SyncPending.Conflict {
     /// The choice that leaves every account as it is. With one version it stays out of the
     /// accounts that do not have it.
     public var keepApartTitle: String {
-        hasOneVersion ? "Keep It Out of Those Accounts" : "Keep Them Apart"
+        hasOneVersion ? "Keep it out of those accounts" : "Keep them apart"
     }
 
     /// The orange notice about other environments a pick changes: `This can also change “api
