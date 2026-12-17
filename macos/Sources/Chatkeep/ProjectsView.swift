@@ -5,8 +5,10 @@ import SwiftUI
 ///
 /// Both panes are SwiftUI views in an `HStack` with flexible frames, not an AppKit split view: a
 /// split view hands its panes their ideal width, which left the table as a narrow centered column.
-/// Here the list takes between 420 and 720 points and the chats take the rest, so together they
-/// always fill the detail area, from the smallest window to full screen.
+/// Here the list takes between 420 and 680 points and the chats take the rest, so together they
+/// always fill the detail area, from the smallest window to full screen. The list is laid out
+/// first: an `HStack` otherwise hands both panes half the width, which is less than the columns
+/// of the table need at the default window size, so the table scrolled sideways.
 struct ProjectsView: View {
     @Bindable var model: ProjectsModel
     @Environment(AppModel.self) private var app
@@ -15,7 +17,8 @@ struct ProjectsView: View {
     var body: some View {
         HStack(spacing: 0) {
             projectTable
-                .frame(minWidth: 420, idealWidth: 560, maxWidth: 720, maxHeight: .infinity)
+                .frame(minWidth: 420, idealWidth: 660, maxWidth: 680, maxHeight: .infinity)
+                .layoutPriority(1)
             ProjectDetailPane(model: model)
                 .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
         }
